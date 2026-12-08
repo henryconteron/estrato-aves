@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="es" data-receptor="google">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18362c">
+  <title>Estrato Aves</title>
+  <link rel="icon" href="recursos/icon-192.png">
+  <link rel="apple-touch-icon" href="recursos/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="interface.css">
+  <script type="module" src="aves.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand"><img src="recursos/icon-192.png" width="44" height="44" alt=""><div><strong>Estrato Aves</strong><span>Cuaderno de campo</span></div></div>
+      <div class="connection"><span id="network"></span><span id="offline-ready" role="status"></span></div>
+    </div>
+  </header>
+  <nav class="nav" aria-label="Cuaderno">
+    <div class="wrap nav-inner">
+      <button type="button" data-panel="registro" aria-current="page"><span class="symbol" aria-hidden="true">edit_note</span>Registrar</button>
+      <button type="button" data-panel="fichas"><span class="symbol" aria-hidden="true">book</span><span><span class="wide-label">Mis </span>fichas <span id="record-count">0</span></span></button>
+      <button type="button" data-panel="mapa"><span class="symbol" aria-hidden="true">map</span>Mapa</button>
+      <button type="button" data-panel="guia" aria-label="Referencias de aves"><span class="symbol" aria-hidden="true">menu_book</span><span class="wide-label">Referencias de aves</span><span class="short-label">Aves</span></button>
+      <button type="button" data-panel="exportar" aria-label="QGIS y respaldo"><span class="symbol" aria-hidden="true">ios_share</span><span>QGIS<span class="wide-label"> y respaldo</span></span></button>
+    </div>
+  </nav>
+  <main class="wrap">
+    <p id="message" class="message" role="status" hidden></p>
+    <section id="registro" data-view>
+      <div class="intro cover">
+        <div class="cover-copy">
+          <div class="locality">Sumaco <span>·</span> Napo, Ecuador</div>
+          <h1 id="form-title">Registrar en campo</h1>
+          <p>Guarda lo que viste, oíste o encontraste durante el recorrido.</p>
+        </div>
+        <figure class="field-plate">
+          <img src="recursos/aguila-cuaderno.webp" width="300" height="180" alt="">
+          <figcaption>Spizaetus isidori</figcaption>
+        </figure>
+      </div>
+      <div class="page-index" role="group" aria-label="Ir a una sección de la ficha">
+        <button type="button" data-jump="observacion-titulo">Observación</button>
+        <button type="button" data-jump="ubicacion-titulo">Ubicación</button>
+        <button type="button" data-jump="evidencia-titulo">Evidencia</button>
+      </div>
+      <form id="observation" class="form-grid">
+        <section class="card">
+          <h2 id="observacion-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">edit_note</span>Observación</h2>
+          <label for="kind">Tipo de ficha</label>
+          <select id="kind" name="kind">
+            <option value="ave">Ave registrada</option>
+            <option value="habitat">Hábitat o posible amenaza</option>
+            <option value="sin_deteccion">Parada sin detección</option>
+          </select>
+          <div class="row">
+            <div><label for="route">Recorrido o sitio <span class="required">*</span></label><input id="route" name="route" maxlength="120" list="routes" required placeholder="Ej. Sendero norte"><datalist id="routes"></datalist></div>
+            <div><label for="observed">Fecha y hora <span class="required">*</span></label><input id="observed" name="observed" type="datetime-local" required></div>
+          </div>
+          <label for="team">Equipo</label><input id="team" name="team" maxlength="100" placeholder="Ej. Equipo norte">
+          <fieldset id="bird-fields">
+            <legend>Identificación en campo</legend>
+            <label for="detection">Cómo la detectaste</label>
+            <select id="detection" name="detection" required><option value="">Por indicar</option><option value="visual">Vista</option><option value="auditiva">Oída</option><option value="visual_y_auditiva">Vista y oída</option></select>
+            <div id="visual-traits" hidden>
+              <label for="silueta">Tamaño y silueta</label><input id="silueta" list="siluetas" maxlength="320" placeholder="Elige o describe alas, cola, pico o tamaño relativo"><datalist id="siluetas"><option value="Alas anchas y redondeadas"><option value="Alas estrechas y puntiagudas"><option value="Cola ahorquillada"><option value="Cola redondeada"><option value="Pico curvo"></datalist>
+              <label for="plumaje">Marcas y partes del cuerpo</label><textarea id="plumaje" rows="2" maxlength="800" placeholder="¿Dónde viste una banda, una mancha o un contraste?"></textarea>
+              <label for="conducta">Postura, vuelo o conducta</label><input id="conducta" list="conductas" maxlength="320" placeholder="Elige o escribe lo que hacía"><datalist id="conductas"><option value="Planeaba"><option value="Aleteaba"><option value="Estaba posada"><option value="Buscaba alimento"><option value="Trepaba"></datalist>
+            </div>
+            <div id="sound-traits" hidden>
+              <label for="timbre">¿Cómo sonaba?</label><input id="timbre" list="timbres" maxlength="160" placeholder="Elige o describe el sonido"><datalist id="timbres"><option value="Silbido"><option value="Trino"><option value="Sonido áspero"><option value="Zumbido"><option value="Chasquido"></datalist>
+              <label for="voz">Frase que oíste</label><textarea id="voz" rows="2" maxlength="800" placeholder="Número de notas, pausas, repeticiones y si el tono subía o bajaba. Puedes escribir cómo sonó."></textarea>
+            </div>
+            <label for="condiciones">Condiciones y límites de la observación</label><input id="condiciones" maxlength="500" placeholder="Hábitat, distancia aproximada, luz, ruido o qué quedó oculto">
+            <label for="count">Número de aves</label><input id="count" name="count" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="Si lo sabes">
+            <details class="ident-details" id="comparison">
+              <summary>Comparar mis rasgos con aves de Sumaco</summary>
+              <p class="hint" id="comparison-scope"></p>
+              <p id="comparison-status" role="status" class="hint"></p>
+              <div id="comparison-results"></div>
+            </details>
+            <details class="ident-details" id="propuesta-id">
+              <summary>Proponer una identificación</summary>
+              <p class="hint">Puedes guardar la ficha con los rasgos que percibiste y volver a ella después.</p>
+              <label for="name">Nombre común, nombre local o grupo</label><input id="name" name="name" maxlength="120" placeholder="Ej. Rapaz sin identificar">
+              <label for="scientific">Nombre científico, si lo conoces</label><input id="scientific" name="scientific" maxlength="120" spellcheck="false" autocapitalize="off">
+              <label for="comparacion">¿Con qué otra ave podría confundirse?</label><textarea id="comparacion" rows="2" maxlength="800" placeholder="Qué rasgo permitió distinguirla o qué duda sigue abierta."></textarea>
+              <label for="certainty">Confianza de quien observó</label><select id="certainty" name="certainty"><option value="por_revisar">Por revisar</option><option value="probable">Probable</option><option value="segura">Segura según quien observó</option><option value="confirmada" id="legacy-certainty" hidden disabled>Confirmada en la ficha anterior</option></select>
+              <label for="identification">Fuente consultada</label><input id="identification" name="identification" maxlength="160" placeholder="Guía, grabación de referencia o persona consultada">
+              <button id="open-guide" class="btn subtle" type="button">Comparar con referencias</button>
+            </details>
+            <details class="ident-details" id="revision-ave">
+              <summary>Registrar una revisión posterior</summary>
+              <label for="revision_id">Resultado de la revisión</label><select id="revision_id"><option value="">Sin revisión registrada</option><option value="grupo">Identificada hasta grupo o género</option><option value="especie">Identificada hasta especie</option><option value="inconclusa">Evidencia insuficiente</option></select>
+              <div id="review-fields" hidden>
+                <div id="review-name"><label for="taxon_revisado">Nombre que respalda la revisión</label><input id="taxon_revisado" maxlength="160"></div>
+                <label for="revisor">Quién revisó la evidencia</label><input id="revisor" maxlength="120">
+                <label for="fecha_revision">Fecha de la revisión</label><input id="fecha_revision" type="date">
+                <label for="fundamento">Fundamento de la revisión</label><textarea id="fundamento" rows="2" maxlength="1000" placeholder="Indica qué rasgo de la descripción, foto o audio sustenta el resultado o deja la duda abierta."></textarea>
+              </div>
+            </details>
+          </fieldset>
+          <p id="no-detection-hint" class="hint" hidden>Registra cuánto duró la parada. La ficha describe ese momento del recorrido.</p>
+          <label for="minutes">Minutos en el punto</label><input id="minutes" name="minutes" type="number" min="1" max="1440" step="1" inputmode="numeric">
+          <label for="notes">Notas de campo</label><textarea id="notes" name="notes" rows="3" maxlength="4000" placeholder="Rasgos, comportamiento, hábitat o perturbación observada"></textarea>
+        </section>
+        <div class="stack">
+          <section class="card">
+            <div class="section-row"><h2 id="ubicacion-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">my_location</span>Ubicación</h2><button id="gps" class="btn subtle" type="button">Usar GPS</button></div>
+            <p id="gps-status" class="hint" role="status">Coordenadas decimales WGS84.</p>
+            <div class="row">
+              <div><label for="lat">Latitud <span class="required">*</span></label><input id="lat" name="lat" type="number" inputmode="decimal" min="-90" max="90" step="any" required placeholder="-0.000000"></div>
+              <div><label for="lon">Longitud <span class="required">*</span></label><input id="lon" name="lon" type="number" inputmode="decimal" min="-180" max="180" step="any" required placeholder="-00.000000"></div>
+            </div>
+            <label for="accuracy">Precisión estimada (m)</label><input id="accuracy" name="accuracy" type="number" min="0" step="any" inputmode="decimal">
+            <label class="check"><input id="restricted" name="restricted" type="checkbox"> Ubicación reservada</label>
+            <p class="hint">Úsala para nidos, dormideros u otros sitios delicados. Si la ficha ya se compartió, se retirará del mapa de los demás equipos cuando sincronicen.</p>
+          </section>
+          <section class="card">
+            <div class="section-row"><h2 id="evidencia-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">attach_file</span>Evidencia</h2><span id="photo-count" class="hint">0 de 3 fotos</span></div>
+            <div class="actions">
+              <label class="btn subtle file-button">Tomar foto<input id="camera" type="file" accept="image/*" capture="environment"></label>
+              <label class="btn subtle file-button">Elegir fotos<input id="photos" type="file" accept="image/*" multiple></label>
+              <label class="btn subtle file-button"><span id="audio-label">Adjuntar audio</span><input id="audio" type="file" accept=".mp3,.wav,.m4a,.ogg,.opus,.webm,.aac,audio/*"></label>
+            </div>
+            <div id="media" class="media"></div>
+          </section>
+          <div class="save-bar">
+            <button id="save" class="btn primary" type="submit" disabled>Guardar ficha</button>
+            <button id="cancel-edit" class="btn subtle" type="button" hidden>Salir de edición</button>
+            <span id="draft-status" class="hint" role="status"></span>
+          </div>
+        </div>
+      </form>
+    </section>
+    <section id="fichas" data-view hidden>
+      <div class="intro"><h1>Mis fichas</h1><p id="list-summary"></p></div>
+      <div class="filter card">
+        <div><label for="search">Buscar</label><input id="search" type="search" placeholder="Especie, recorrido o rasgos"></div>
+        <div><label for="filter-route">Recorrido</label><select id="filter-route"></select></div>
+        <label class="check"><input id="show-archived" type="checkbox"> Ver fichas archivadas</label>
+      </div>
+      <div id="records" class="records"></div>
+    </section>
+    <section id="mapa" data-view hidden>
+      <div class="intro"><h1>Mapa de observaciones</h1><p>Abre un punto para consultar su ficha, sus fotos y su audio.</p></div>
+      <div class="map-filters card">
+        <div><label for="map-search">Buscar</label><input id="map-search" type="search" placeholder="Especie, recorrido o equipo"></div>
+        <div><label for="map-source">Fichas</label><select id="map-source"><option value="">Todas</option><option value="local">De este cuaderno</option><option value="shared">Recibidas de Drive</option></select></div>
+        <button id="map-refresh" class="btn subtle" type="button">Actualizar desde Drive</button>
+      </div>
+      <p id="map-status" class="hint" role="status"></p>
+      <div class="map-grid">
+        <div class="camera-map card">
+          <div class="map-toolbar">
+            <span id="map-count" class="hint"></span>
+            <div class="map-controls">
+              <button id="map-zoom-in" type="button" class="btn subtle" aria-label="Acercar mapa">+</button>
+              <button id="map-zoom-out" type="button" class="btn subtle" aria-label="Alejar mapa">−</button>
+              <button id="map-fit" type="button" class="btn subtle">Ver puntos</button>
+            </div>
+          </div>
+          <div id="map-surface" class="map-surface" tabindex="0" aria-label="Mapa de puntos. Arrastra o usa las flechas para moverte.">
+            <canvas id="map-background" aria-hidden="true"></canvas>
+            <div id="map-markers"></div>
+            <span id="map-scale" class="map-scale"></span>
+          </div>
+          <div class="map-footer hint"><a id="map-attribution" href="https://www.naturalearthdata.com/about/terms-of-use/" target="_blank" rel="noopener noreferrer">Natural Earth · mapa de referencia</a></div>
+          <details class="map-point-list"><summary>Buscar un punto en la lista del mapa</summary><div id="map-list"></div></details>
+        </div>
+        <section id="map-detail" class="card map-detail"><h2>Ficha de observación</h2><p class="hint">Selecciona un punto del mapa.</p></section>
+      </div>
+    </section>
+    <section id="guia" data-view hidden>
+      <div class="intro"><h1>Referencias de aves</h1><p>Consulta las fichas para contrastar lo que viste u oíste. La selección local se basa en el <a href="https://www.wildsumaco.com/birdtours/" target="_blank" rel="noopener noreferrer">inventario de Wildsumaco y alrededores</a>.</p></div>
+      <button class="btn subtle" type="button" id="back-to-record">Volver a mi ficha</button>
+      <p class="hint">Método de documentación
+        · <a href="https://ceroecuador.wordpress.com/lineamientos/recomendaciones/" target="_blank" rel="noopener noreferrer">Recomendaciones del CERO</a>
+        · <a href="https://doi.org/10.18272/aci.v6i2.178" target="_blank" rel="noopener noreferrer">Registros revisados en Ecuador</a>
+        · <a href="https://doi.org/10.1525/auk.2012.11129" target="_blank" rel="noopener noreferrer">Estudio sobre identificación auditiva</a></p>
+      <div class="filter card">
+        <div><label for="guide-search">Nombre o rasgo</label><input id="guide-search" type="search" placeholder="Ej. cresta o pecho castaño"></div>
+        <div><label for="guide-group">Grupo</label><select id="guide-group"><option value="">Todos</option><option value="rapaz">Rapaces</option><option value="cotinga">Cotingas</option><option value="golondrina">Golondrinas</option><option value="quetzal">Quetzales</option><option value="nocturna">Aves nocturnas</option></select></div>
+      </div>
+      <div id="guide-list" class="guide-list"></div>
+      <p class="hint">Para comparar cantos con Merlin, consulta su cobertura y prepara el paquete regional antes de salir. <a href="https://support.ebird.org/en/support/solutions/articles/48001185783-sound-id" target="_blank" rel="noopener noreferrer">Ayuda de Merlin Bird ID</a></p>
+    </section>
+    <section id="exportar" data-view hidden>
+      <div class="intro"><h1>Del campo a QGIS</h1><p>Reúne las fichas y sus archivos de evidencia en una sola descarga.</p></div>
+      <div class="transfer-grid">
+        <section class="card">
+          <h2>Paquete para QGIS</h2>
+          <div id="acceso-piloto" hidden>
+            <label for="codigo-invitacion">Invitación de este dispositivo</label>
+            <input id="codigo-invitacion" type="password" autocomplete="off" maxlength="90" autocapitalize="off" spellcheck="false">
+            <button type="button" id="activar-invitacion" class="btn subtle">Activar invitación</button>
+            <p id="estado-invitacion" class="hint" role="status"></p>
+          </div>
+          <label for="export-route">Recorrido</label><select id="export-route"></select>
+          <label class="check"><input id="include-restricted" type="checkbox"> Incluir fichas de ubicación reservada</label>
+          <p id="export-count" class="hint" role="status"></p>
+          <div class="actions">
+            <button id="queue-drive" class="btn primary" type="button" disabled>Cerrar salida y sincronizar</button>
+            <button id="export-zip" class="btn subtle" type="button">Descargar paquete</button>
+          </div>
+          <p class="hint">Las fichas se guardan en este dispositivo. Para compartir la salida con el proyecto activa tu invitación.</p><p id="drive-status" class="hint" role="status"></p>
+          <p class="hint">En QGIS, abre <strong>Estrato Aves → Importar paquete</strong> y selecciona el ZIP. El complemento crea una capa con sus adjuntos.</p>
+          <p class="hint"><a href="qgis/Estrato_Aves_QGIS.zip" download>Descargar el complemento para QGIS</a></p>
+        </section>
+        <section class="card">
+          <h2>Respaldo del cuaderno</h2>
+          <p class="hint">El JSON completo incluye todas las fichas guardadas y su evidencia, también las ubicaciones reservadas.</p>
+          <div class="actions">
+            <button id="export-backup" class="btn subtle" type="button">Descargar respaldo</button>
+            <label class="btn subtle file-button">Recuperar fichas<input id="import-backup" type="file" accept=".json,application/json"></label>
+          </div>
+          <p class="hint">Al recuperar, se añaden las fichas nuevas y se conservan las ediciones locales.</p>
+          <button id="load-example" class="btn subtle" type="button" disabled>Cargar salida de prueba</button>
+          <p class="hint">Añade tres fichas ficticias al cuaderno, con dos imágenes y un audio de dos tonos. Puedes reconocerlas por el recorrido DEMO.</p>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
