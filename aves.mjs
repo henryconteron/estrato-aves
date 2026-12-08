@@ -1,4 +1,3 @@
-import {guia} from './guia.mjs';
 import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
@@ -65,7 +64,6 @@ function openPanel(id, focus = true) {
     else tab.removeAttribute('aria-current');
   });
   if (id === 'fichas') renderRecords();
-  if (id === 'guia') renderGuide();
   if (id === 'exportar') renderExport();
   if (id === 'mapa') {
     map?.show();
@@ -323,18 +321,17 @@ function reference(label, url) {
   return link;
 }
 
-function useSuggestion(bird, fromComparison = false) {
+function useSuggestion(bird) {
   if (!state.db || state.busy) return;
   $('kind').value = 'ave';
   $('name').value = bird.name;
   $('scientific').value = bird.scientific;
   $('certainty').value = 'por_revisar';
-  $('identification').value = fromComparison ? 'Comparación de rasgos · Estrato Aves' : 'Guía de Estrato Aves';
+  $('identification').value = 'Comparación de rasgos · Estrato Aves';
   $('propuesta-id').open = true;
   if (bird.restricted) $('restricted').checked = true;
   chooseKind();
   changed();
-  if (!fromComparison) openPanel('registro');
   $('name').focus();
 }
 
@@ -358,38 +355,9 @@ function renderComparison() {
     if (auditory) item.append(element('p', bird.escuchar));
     if (visual) item.append(element('p', bird.compare));
     item.append(reference(bird.sourceName, bird.source));
-    item.append(button('Usar como propuesta por revisar', () => useSuggestion(bird, true)));
+    item.append(button('Usar como propuesta por revisar', () => useSuggestion(bird)));
     results.append(item);
   }
-}
-
-function renderGuide() {
-  const search = $('guide-search').value;
-  const group = $('guide-group').value;
-  const root = $('guide-list');
-  root.replaceChildren();
-  for (const bird of guia) {
-    if ((group && bird.group !== group) || !matches(search, [bird.name, bird.scientific, bird.tags].join(' '))) continue;
-    const item = element('article', '', 'card guide-card');
-    item.append(element('h2', bird.name), element('i', bird.scientific));
-    if (bird.image) {
-      const figure = element('figure');
-      const image = element('img');
-      image.src = bird.image;
-      image.alt = bird.name + ' en vuelo';
-      const credit = element('figcaption');
-      credit.append(reference(bird.credit, bird.photoSource));
-      figure.append(image, credit);
-      item.append(figure);
-    }
-    item.append(element('p', bird.fieldMarks), element('p', bird.compare, 'hint'));
-    if (bird.escuchar) item.append(element('p', bird.escuchar, 'hint'));
-    if (bird.notaLocal) item.append(element('p', bird.notaLocal, 'hint'));
-    item.append(reference(bird.sourceName, bird.source));
-    item.append(button('Usar como sugerencia', () => useSuggestion(bird)));
-    root.append(item);
-  }
-  if (!root.childElementCount) root.append(element('p', 'No hay coincidencias en la guía. Puedes registrar la observación con una identificación abierta.', 'hint'));
 }
 
 function edit(record) {
@@ -730,7 +698,6 @@ async function start() {
     await refresh();
     await refreshOutbox();
     drainOutbox();
-    renderGuide();
     setBusy(false);
     form.inert = false;
     openPanel(location.hash.slice(1) || 'registro', false);
@@ -756,10 +723,8 @@ form.addEventListener('input', event => {
   if (['lat', 'lon'].includes(event.target.id)) $('accuracy').value = '';
   changed();
 });
-$('open-guide').addEventListener('click', () => openPanel('guia'));
 $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos escritos y seleccionados en este dispositivo.';
 $('comparison').addEventListener('toggle', renderComparison);
-$('back-to-record').addEventListener('click', () => openPanel('registro'));
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
 $('audio').addEventListener('change', async event => {
@@ -780,7 +745,6 @@ $('cancel-edit').addEventListener('click', () => {
   openPanel('fichas');
 });
 for (const id of ['search', 'filter-route', 'show-archived']) $(id).addEventListener('input', renderRecords);
-for (const id of ['guide-search', 'guide-group']) $(id).addEventListener('input', renderGuide);
 for (const id of ['export-route', 'include-restricted']) $(id).addEventListener('input', renderExport);
 $('export-zip').addEventListener('click', () => runExport('zip'));
 $('queue-drive').addEventListener('click', () => runExport('drive'));

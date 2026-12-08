@@ -63,7 +63,7 @@ h3 { font-size: 1.22rem; line-height: 1.3; }
 .nav button:hover { background: #eeefe1; }
 .nav button[aria-current="page"] { color: var(--pine); border-bottom-color: var(--clay); }
 .nav .symbol { font-size: 1.22rem; }
-.short-label, .page-index { display: none; }
+.page-index { display: none; }
 #record-count { display: inline-block; min-width: 1.35em; padding: 0 .18rem; font-size: .78rem; background: var(--moss); border-radius: 5px; color: var(--pine); }
 main { padding-block: 1.5rem 3rem; }
 [data-view] { scroll-margin-top: 10rem; }
@@ -130,18 +130,11 @@ legend { color: var(--forest); font: 400 1.2rem/1.3 var(--serif); padding: 0 .7r
 .message.error { background: #ffede5; border-color: #d4a28f; color: #723019; }
 .message .subtle { margin-left: .65rem; min-height: 34px; padding: .23rem .55rem; }
 .filter label { margin-top: 0; }
-.records, .guide-list { display: grid; gap: .75rem; margin-top: .95rem; }
-.guide-list { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.records { display: grid; gap: .75rem; margin-top: .95rem; }
 .record { overflow-wrap: anywhere; }
 .record .notes { white-space: pre-wrap; margin-top: .25rem; }
 .record .actions { margin-top: .65rem; }
 .tag { border-radius: 999px; padding: .16rem .53rem; color: var(--pine); background: var(--moss); font-size: .78rem; }
-.guide-card { display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; }
-.guide-card figure { margin: 0; width: 100%; }
-.guide-card img { display: block; width: 100%; max-height: 220px; object-fit: contain; border-radius: 9px; background: var(--paper); }
-.guide-card figcaption { margin-top: .22rem; font-size: .75rem; color: var(--muted); }
-.guide-card .btn { margin-top: auto; }
-.transfer-grid .actions { margin-block: .65rem; }
 .map-filters { display: grid; grid-template-columns: 1.6fr 1fr auto; gap: .75rem; align-items: end; }
 .map-filters label { margin-top: 0; }
 .map-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: .85rem; align-items: start; margin-top: .75rem; }
@@ -183,19 +176,17 @@ legend { color: var(--forest); font: 400 1.2rem/1.3 var(--serif); padding: 0 .7r
   main { padding-block: .95rem calc(5.6rem + env(safe-area-inset-bottom)); }
   .wrap { width: calc(100% - 2rem); }
   .nav { position: fixed; z-index: 5; inset: auto 0 0; border: 0; border-top: 1px solid #adb4a2; padding-bottom: env(safe-area-inset-bottom); }
-  .nav-inner { width: 100%; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 0; }
+  .nav-inner { width: 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 0; }
   .nav button { flex-direction: column; gap: .12rem; border: 0; border-top: 3px solid transparent; min-height: 58px; min-width: 0; font-size: .75rem; line-height: 1.2; padding: .32rem .05rem .45rem; }
   .nav button[aria-current="page"] { background: #e9eddf; border-top-color: var(--clay); }
   .nav .symbol { font-size: 1.38rem; }
   .nav [data-panel="fichas"] { text-transform: capitalize; }
   .wide-label { display: none; }
-  .short-label { display: inline; }
   .page-index { display: flex; border-block-end: 1px solid var(--line); margin-bottom: .85rem; }
   .page-index button { flex: 1; min-height: 44px; padding: .35rem .1rem; border: 0; background: transparent; font-size: .88rem; color: var(--forest); font-weight: 650; }
   .page-index button:hover { background: var(--moss); }
   .cover { margin-bottom: 0; }
-  .form-grid, .transfer-grid, .guide-list { grid-template-columns: 1fr; }
-  .guide-card img { max-height: 290px; }
+  .form-grid, .transfer-grid { grid-template-columns: 1fr; }
   .map-grid { grid-template-columns: 1fr; }
   .map-filters { grid-template-columns: 1fr 1fr; }
   #map-refresh { grid-column: 1 / -1; }

@@ -23,7 +23,6 @@
       <button type="button" data-panel="registro" aria-current="page"><span class="symbol" aria-hidden="true">edit_note</span>Registrar</button>
       <button type="button" data-panel="fichas"><span class="symbol" aria-hidden="true">book</span><span><span class="wide-label">Mis </span>fichas <span id="record-count">0</span></span></button>
       <button type="button" data-panel="mapa"><span class="symbol" aria-hidden="true">map</span>Mapa</button>
-      <button type="button" data-panel="guia" aria-label="Referencias de aves"><span class="symbol" aria-hidden="true">menu_book</span><span class="wide-label">Referencias de aves</span><span class="short-label">Aves</span></button>
       <button type="button" data-panel="exportar" aria-label="QGIS y respaldo"><span class="symbol" aria-hidden="true">ios_share</span><span>QGIS<span class="wide-label"> y respaldo</span></span></button>
     </div>
   </nav>
@@ -89,7 +88,6 @@
               <label for="comparacion">¿Con qué otra ave podría confundirse?</label><textarea id="comparacion" rows="2" maxlength="800" placeholder="Qué rasgo permitió distinguirla o qué duda sigue abierta."></textarea>
               <label for="certainty">Confianza de quien observó</label><select id="certainty" name="certainty"><option value="por_revisar">Por revisar</option><option value="probable">Probable</option><option value="segura">Segura según quien observó</option><option value="confirmada" id="legacy-certainty" hidden disabled>Confirmada en la ficha anterior</option></select>
               <label for="identification">Fuente consultada</label><input id="identification" name="identification" maxlength="160" placeholder="Guía, grabación de referencia o persona consultada">
-              <button id="open-guide" class="btn subtle" type="button">Comparar con referencias</button>
             </details>
             <details class="ident-details" id="revision-ave">
               <summary>Registrar una revisión posterior</summary>
@@ -172,20 +170,6 @@
         </div>
         <section id="map-detail" class="card map-detail"><h2>Ficha de observación</h2><p class="hint">Selecciona un punto del mapa.</p></section>
       </div>
-    </section>
-    <section id="guia" data-view hidden>
-      <div class="intro"><h1>Referencias de aves</h1><p>Consulta las fichas para contrastar lo que viste u oíste. La selección local se basa en el <a href="https://www.wildsumaco.com/birdtours/" target="_blank" rel="noopener noreferrer">inventario de Wildsumaco y alrededores</a>.</p></div>
-      <button class="btn subtle" type="button" id="back-to-record">Volver a mi ficha</button>
-      <p class="hint">Método de documentación
-        · <a href="https://ceroecuador.wordpress.com/lineamientos/recomendaciones/" target="_blank" rel="noopener noreferrer">Recomendaciones del CERO</a>
-        · <a href="https://doi.org/10.18272/aci.v6i2.178" target="_blank" rel="noopener noreferrer">Registros revisados en Ecuador</a>
-        · <a href="https://doi.org/10.1525/auk.2012.11129" target="_blank" rel="noopener noreferrer">Estudio sobre identificación auditiva</a></p>
-      <div class="filter card">
-        <div><label for="guide-search">Nombre o rasgo</label><input id="guide-search" type="search" placeholder="Ej. cresta o pecho castaño"></div>
-        <div><label for="guide-group">Grupo</label><select id="guide-group"><option value="">Todos</option><option value="rapaz">Rapaces</option><option value="cotinga">Cotingas</option><option value="golondrina">Golondrinas</option><option value="quetzal">Quetzales</option><option value="nocturna">Aves nocturnas</option></select></div>
-      </div>
-      <div id="guide-list" class="guide-list"></div>
-      <p class="hint">Para comparar cantos con Merlin, consulta su cobertura y prepara el paquete regional antes de salir. <a href="https://support.ebird.org/en/support/solutions/articles/48001185783-sound-id" target="_blank" rel="noopener noreferrer">Ayuda de Merlin Bird ID</a></p>
     </section>
     <section id="exportar" data-view hidden>
       <div class="intro"><h1>Del campo a QGIS</h1><p>Reúne las fichas y sus archivos de evidencia en una sola descarga.</p></div>
