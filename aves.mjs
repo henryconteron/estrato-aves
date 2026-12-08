@@ -641,7 +641,7 @@ function showNetwork() {
 }
 
 function setupInvitation() {
-  if (!google && document.documentElement.dataset.receptor !== 'piloto') return;
+  if (!google) return;
   const box = $('acceso-piloto'), input = $('codigo-invitacion'), activate = $('activar-invitacion'), status = $('estado-invitacion');
   box.hidden = false;
   const ready = () => {
@@ -659,10 +659,11 @@ function setupInvitation() {
     if (!navigator.onLine) return;
     try {
       const result = await apiFetch('./api/invitacion', {cache: 'no-store'});
-      if ((await result.json()).autorizado) ready();
+      const reply = await result.json();
+      if (reply.autorizado) ready();
       else {
         input.hidden = activate.hidden = box.querySelector('label').hidden = false;
-        status.textContent = info;
+        status.textContent = reply.error || info;
       }
     } catch { /* Local capture stays available while the receiver is unavailable. */ }
   }

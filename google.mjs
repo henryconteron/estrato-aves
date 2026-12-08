@@ -46,7 +46,10 @@ export async function apiFetch(path,options={}) {
   if(!google) return fetch(path,options);
   try {
     if (path.endsWith('/invitacion')) {
-      if (!options.body && !localStorage.getItem(sessionKey)) return Response.json({autorizado:false});
+      if (!options.body && !localStorage.getItem(sessionKey)) {
+        await getEndpoint();
+        return Response.json({autorizado:false});
+      }
       let result;
       if (options.body) {
         // Persist the device's nonce before redemption, so a lost response can be retried.
