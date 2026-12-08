@@ -2,12 +2,14 @@ import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
+  reserveDriveFile,
 } from './cuaderno.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup} from './archivos.mjs';
 import {mountMap} from './mapa.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
+import {activeBook, activeCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './campanas-ui.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -435,6 +437,10 @@ async function refresh() {
 }
 
 function renderMapStatus(message = '') {
+  if (activeCampaign) {
+    $('map-status').textContent = 'Mapa del cuaderno de este dispositivo. Los paquetes compartidos están en Drive.';
+    return;
+  }
   const cache = state.shared;
   const last = cache ? cache.records.length + ' fichas de Drive guardadas para usar sin señal. ' +
     'Última actualización: ' + displayTime.format(new Date(cache.syncedAt)) :
@@ -443,7 +449,7 @@ function renderMapStatus(message = '') {
 }
 
 async function updateSharedMap() {
-  if (!state.db) return;
+  if (!state.db || activeCampaign) return;
   if (state.downloadingMap) { state.pullAgain = true; return; }
   if (!navigator.onLine) {
     renderMapStatus('Sin conexión.');
@@ -471,10 +477,11 @@ async function updateSharedMap() {
   }
 }
 
-function exportSelection(records) {
+function exportSelection(records, forDrive = false) {
   const route = $('export-route').value;
   const eligible = records.filter(record => !record.archived && (!route || record.route === route));
-  const selected = eligible.filter(record => !record.restricted || $('include-restricted').checked);
+  const includeReserved = $('include-restricted').checked && !(forDrive && activeCampaign);
+  const selected = eligible.filter(record => !record.restricted || includeReserved);
   return {route, selected, omitted: eligible.length - selected.length};
 }
 
@@ -483,6 +490,7 @@ function renderExport() {
   $('export-count').textContent = selected.length + ' ficha(s) en el paquete.' +
     (omitted ? ' ' + omitted + ' reservada(s) fuera del paquete.' : '');
   $('export-zip').disabled = $('queue-drive').disabled = state.busy || !selected.length;
+  if (activeCampaign && !exportSelection(state.records, true).selected.length) $('queue-drive').disabled = true;
 }
 
 async function refreshOutbox() {
@@ -494,7 +502,7 @@ function renderDrive() {
   const pending = state.outbox.filter(upload => upload.blob).length;
   const delivered = state.outbox.length - pending;
   const labels = [];
-  if (state.withdrawals.length) labels.push('Retiros del mapa pendientes: ' + state.withdrawals.length + '.');
+  if (!activeCampaign && state.withdrawals.length) labels.push('Retiros del mapa pendientes: ' + state.withdrawals.length + '.');
   if (pending) labels.push(pending + (pending === 1 ? ' salida pendiente.' : ' salidas pendientes.'));
   if (delivered) labels.push(delivered + (delivered === 1 ? ' salida entregada a ' : ' salidas entregadas a ') + (google ? 'Drive.' : 'Drive para escritorio.'));
   labels.push(state.driveNotice || (pending && !navigator.onLine ? 'Se intentará enviar cuando vuelva la conexión.' : 'Las salidas se guardan en cola antes de enviarlas.'));
@@ -508,7 +516,7 @@ async function drainOutbox() {
   state.sending = true;
   let retry = false;
   try {
-    const withdrawals = await readWithdrawals(state.db);
+    const withdrawals = activeCampaign ? [] : await readWithdrawals(state.db);
     const pending = (await readOutbox(state.db)).filter(upload => upload.blob);
     if ((!withdrawals.length && !pending.length) || !navigator.onLine) {
       state.driveNotice = '';
@@ -527,8 +535,11 @@ async function drainOutbox() {
       }
       await acknowledgeWithdrawal(state.db, uid, revision);
     }
-    for (const {digest, blob} of pending) {
-      const receipt = await deliverPackage(digest, blob);
+    for (const upload of pending) {
+      const {digest, blob} = upload;
+      const receipt = activeCampaign
+        ? await sendCampaign(upload, id => reserveDriveFile(state.db, digest, id))
+        : await deliverPackage(digest, blob);
       if (receipt?.sha256 !== digest || receipt.file !== 'estrato-aves-' + digest + '.zip') {
         throw new Error(receipt?.error || 'La bandeja de Drive aún no respondió.');
       }
@@ -555,12 +566,12 @@ async function runExport(kind) {
   try {
     const records = await readRecords(state.db);
     if (kind === 'zip' || kind === 'drive') {
-      const {route, selected} = exportSelection(records);
+      const {route, selected} = exportSelection(records, kind === 'drive');
       const blob = await makeGpsPackage(selected.sort((a, b) => a.uid.localeCompare(b.uid)), route);
       if (kind === 'drive') {
         const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
         const digest = Array.from(checksum, byte => byte.toString(16).padStart(2, '0')).join('');
-        const queued = await enqueueUpload(state.db, {digest, blob, route, enqueuedAt: new Date().toISOString()}, selected);
+        const queued = await enqueueUpload(state.db, {digest, blob, route, enqueuedAt: new Date().toISOString()}, selected, !activeCampaign);
         await refreshOutbox();
         showMessage(queued.deliveredAt ? 'Esta salida ya está en la bandeja de Drive.' : 'Salida guardada en la cola de Drive.');
         drainOutbox();
@@ -605,11 +616,11 @@ async function restore(file, example = false) {
 function showNetwork() {
   $('network').textContent = navigator.onLine ? 'Con conexión' : 'Sin conexión';
   $('network').toggleAttribute('data-offline', !navigator.onLine);
-  $('map-refresh').disabled = !navigator.onLine || state.downloadingMap;
+  $('map-refresh').disabled = !navigator.onLine || state.downloadingMap || Boolean(activeCampaign);
 }
 
 function setupInvitation() {
-  if (!google) return;
+  if (!google || activeCampaign) return;
   const box = $('acceso-piloto'), input = $('codigo-invitacion'), activate = $('activar-invitacion'), status = $('estado-invitacion');
   box.hidden = false;
   const ready = () => {
@@ -684,7 +695,7 @@ async function start() {
   prepareOffline();
   form.inert = true;
   try {
-    state.db = await openBook();
+    state.db = await openBook(activeBook());
     state.db.onversionchange = () => {
       state.db.close();
       state.db = null;
@@ -710,7 +721,10 @@ document.querySelectorAll('[data-jump]').forEach(item => item.addEventListener('
   heading.focus({preventScroll: true});
   heading.scrollIntoView({block: 'start'});
 }));
-window.addEventListener('hashchange', () => openPanel(location.hash.slice(1) || 'registro'));
+window.addEventListener('hashchange', () => {
+  readCampaignLink();
+  openPanel(location.hash.slice(1) || 'registro');
+});
 form.addEventListener('submit', submit);
 form.addEventListener('invalid', event => {
   const details = event.target.closest('details');
@@ -783,6 +797,22 @@ document.addEventListener('visibilitychange', () => {
     drainOutbox();
     if (!$('mapa').hidden) updateSharedMap();
   }
+});
+if (activeCampaign) {
+  $('map-refresh').hidden = true;
+  $('map-source').parentElement.hidden = true;
+  $('drive-help').textContent = 'Las salidas van a la carpeta de la campaña activa. Las fichas reservadas solo se incluyen en la descarga local si marcas esa opción.';
+}
+setupCampaigns({
+  openPanel,
+  retry: drainOutbox,
+  beforeSwitch: async () => {
+    if (!state.db || state.busy || state.sending || state.downloadingMap) throw Error('Espera a que termine la operación antes de cambiar de cuaderno.');
+    if (state.dirty) {
+      clearTimeout(draftTimer);
+      await storeDraft();
+    }
+  },
 });
 setupInvitation();
 start();

@@ -1,0 +1,222 @@
+const DRIVE = 'https://www.googleapis.com/drive/v3/';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const FOLDER = 'application/vnd.google-apps.folder';
+const MARKER = 'campana-v1';
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const FIELDS = 'id,name,mimeType,appProperties,capabilities(canAddChildren,canShare),ownedByMe,trashed';
+const RECEIPT = 'id,name,parents,sha256Checksum,size,trashed';
+const ID = /^[A-Za-z0-9_-]{10,150}$/;
+const api = (path, query) => DRIVE + path + (query ? '?' + new URLSearchParams(query) : '');
+const json = value => ({headers: {'Content-Type': 'application/json'}, body: JSON.stringify(value)});
+
+function loadScript(url) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = url;
+    script.async = true;
+    script.onload = resolve;
+    script.onerror = () => { script.remove(); reject(Error('No se pudo cargar la conexión de Google.')); };
+    document.head.append(script);
+  });
+}
+
+let sdk;
+export function loadDriveSdk() {
+  sdk ||= Promise.all([
+    globalThis.google?.accounts?.oauth2 || loadScript('https://accounts.google.com/gsi/client'),
+    globalThis.gapi || loadScript('https://apis.google.com/js/api.js'),
+  ]).then(() => new Promise((resolve, reject) => {
+    globalThis.gapi.load('picker', {callback: resolve, onerror: reject, timeout: 15000, ontimeout: reject});
+  })).catch(error => { sdk = null; throw error; });
+  return sdk;
+}
+
+export function authorizeDrive(clientId) {
+  const oauth = globalThis.google.accounts.oauth2;
+  return new Promise((resolve, reject) => {
+    const client = oauth.initTokenClient({
+      client_id: clientId,
+      scope: SCOPE,
+      include_granted_scopes: false,
+      callback: response => {
+        if (response.error || !response.access_token || !oauth.hasGrantedAllScopes(response, SCOPE)) {
+          reject(Error('Google todavía no autorizó la conexión a Drive.'));
+          return;
+        }
+        resolve(new DriveConnection(response.access_token, Number(response.expires_in)));
+      },
+      error_callback: () => reject(Error('Se cerró la ventana de Google. Vuelve a conectar cuando quieras.')),
+    });
+    client.requestAccessToken({prompt: 'select_account'});
+  });
+}
+
+export function campaignId(input) {
+  const value = input.trim();
+  if (ID.test(value)) return value;
+  try {
+    const url = new URL(value);
+    const app = new URL('.', location.href);
+    if (url.origin === app.origin && [app.pathname, app.pathname + 'index.html'].includes(url.pathname)) {
+      const id = new URLSearchParams(url.hash.slice(1)).get('campana') || '';
+      if (ID.test(id)) return id;
+    }
+  } catch { /* The input may be an unfinished link. */ }
+  return '';
+}
+
+export class DriveConnection {
+  #token;
+  #expires;
+  constructor(token, seconds) {
+    this.#token = token;
+    this.#expires = Date.now() + seconds * 1000;
+  }
+
+  get ready() { return Date.now() + 10000 < this.#expires; }
+
+  async request(url, options = {}) {
+    if (!this.ready) throw Error('Conecta Google Drive para seguir sincronizando.');
+    const response = await fetch(url, {
+      ...options,
+      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+      headers: {...options.headers, Authorization: 'Bearer ' + this.#token},
+      signal: AbortSignal.timeout(120000),
+    });
+    if (response.status === 401) {
+      this.#expires = 0;
+      throw Error('La autorización de Google venció. Conecta Drive de nuevo.');
+    }
+    return response;
+  }
+
+  async data(url, options) {
+    const response = await this.request(url, options);
+    if (!response.ok) {
+      const text = response.status === 403 || response.status === 404
+        ? 'Esta cuenta no tiene acceso suficiente a la carpeta. Revisa con quién se compartió e inténtalo de nuevo.'
+        : 'Drive no pudo completar la operación (HTTP ' + response.status + ').';
+      throw Error(text);
+    }
+    return response.json();
+  }
+
+  async identify() {
+    const {user} = await this.data(api('about', {fields: 'user(permissionId,emailAddress)'}));
+    if (!ID.test(user?.permissionId || '')) throw Error('Drive no pudo identificar la cuenta conectada.');
+    this.account = user.permissionId;
+    this.email = user.emailAddress || '';
+  }
+
+  async create(name) {
+    const folder = await this.data(api('files', {fields: FIELDS}), {
+      method: 'POST',
+      ...json({name: 'Estrato Aves - ' + name, mimeType: FOLDER, writersCanShare: false, appProperties: {estratoAves: MARKER}}),
+    });
+    return this.validateFolder(folder);
+  }
+
+  validateFolder(folder) {
+    if (!ID.test(folder?.id || '') || folder.trashed || folder.mimeType !== FOLDER ||
+        folder.appProperties?.estratoAves !== MARKER || !folder.capabilities?.canAddChildren) {
+      throw Error('Elige la carpeta de campaña del QR con una cuenta invitada como editora.');
+    }
+    return {id: folder.id, name: folder.name, account: this.account, owner: folder.ownedByMe === true};
+  }
+
+  async open(id) {
+    return this.validateFolder(await this.data(api('files/' + id, {fields: FIELDS})));
+  }
+
+  async join(id, config) {
+    // A previously authorized folder can be reopened directly. A new guest uses Picker
+    // to authorize the exact folder under the per-file scope.
+    const response = await this.request(api('files/' + id, {fields: FIELDS}));
+    if (response.ok) return this.validateFolder(await response.json());
+    if (response.status !== 403 && response.status !== 404) throw Error('Drive no pudo verificar la campaña.');
+    const picker = globalThis.google.picker;
+    const folder = await new Promise((resolve, reject) => {
+      const view = new picker.DocsView(picker.ViewId.FOLDERS)
+        .setIncludeFolders(true).setSelectFolderEnabled(true).setOwnedByMe(false);
+      const dialog = new picker.PickerBuilder().addView(view).setAppId(config.appId)
+        .setDeveloperKey(config.pickerKey).setOAuthToken(this.#token).setOrigin(location.origin)
+        .setTitle('Selecciona en Drive la carpeta indicada por tu anfitrión')
+        .setCallback(result => {
+          if (result.action === picker.Action.PICKED) resolve(result.docs[0]?.id);
+          if (result.action === picker.Action.CANCEL) reject(Error('Se cerró el selector de Drive.'));
+          if (result.action === 'error') reject(Error('Google Picker no pudo abrir las carpetas.'));
+        }).build();
+      dialog.setVisible(true);
+    });
+    if (folder !== id) throw Error('La carpeta seleccionada debe coincidir con la del QR.');
+    return this.open(id);
+  }
+
+  async invite(campaign, email) {
+    const folder = await this.open(campaign.id);
+    if (!folder.owner || folder.account !== campaign.account) {
+      throw Error('Solo la cuenta propietaria puede invitar a esta campaña.');
+    }
+    await this.data(api('files/' + folder.id + '/permissions', {sendNotificationEmail: 'false', fields: 'id'}), {
+      method: 'POST', ...json({type: 'user', role: 'writer', emailAddress: email}),
+    });
+  }
+
+  async reserveId() {
+    const {ids} = await this.data(api('files/generateIds', {count: 1, space: 'drive'}));
+    if (!ID.test(ids?.[0] || '')) throw Error('Drive no reservó un identificador para la salida.');
+    return ids[0];
+  }
+
+  async send(campaign, upload, assignId) {
+    if (this.account !== campaign.account) throw Error('Conecta la cuenta con la que abriste esta campaña.');
+    await this.open(campaign.id);
+    const {digest, blob} = upload;
+    const id = upload.driveId || await assignId(await this.reserveId());
+    const name = 'estrato-aves-' + digest + '.zip';
+    const metadata = {id, name, mimeType: blob.type || 'application/zip', parents: [campaign.id]};
+    const inspect = api('files/' + id, {fields: RECEIPT});
+    const existing = await this.request(inspect);
+    if (existing.ok) return this.verify(await existing.json(), campaign.id, name, digest, blob.size);
+    if (existing.status !== 404) throw Error('No se pudo comprobar el envío anterior en Drive.');
+    let response;
+    if (blob.size <= 5 * 1024 * 1024) {
+      const boundary = 'estrato_' + crypto.randomUUID();
+      const body = new Blob([
+        '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
+        JSON.stringify(metadata), '\r\n--' + boundary + '\r\nContent-Type: application/zip\r\n\r\n',
+        blob, '\r\n--' + boundary + '--\r\n',
+      ]);
+      response = await this.request(UPLOAD + '?uploadType=multipart&fields=' + encodeURIComponent(RECEIPT), {
+        method: 'POST', headers: {'Content-Type': 'multipart/related; boundary=' + boundary}, body,
+      });
+    } else {
+      const start = await this.request(UPLOAD + '?uploadType=resumable&fields=' + encodeURIComponent(RECEIPT), {
+        method: 'POST', body: JSON.stringify(metadata), headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': 'application/zip',
+          'X-Upload-Content-Length': String(blob.size),
+        },
+      });
+      if (start.status === 409) return this.verify(await this.data(inspect), campaign.id, name, digest, blob.size);
+      if (!start.ok) throw Error('Drive no pudo iniciar la carga. La salida sigue en cola.');
+      const session = new URL(start.headers.get('Location') || '/invalid', UPLOAD);
+      if (session.origin !== new URL(UPLOAD).origin || session.pathname !== new URL(UPLOAD).pathname ||
+          !session.searchParams.has('upload_id')) throw Error('Drive no devolvió una sesión de carga válida.');
+      response = await this.request(session.href, {
+        method: 'PUT', headers: {'Content-Type': 'application/zip'}, body: blob,
+      });
+    }
+    if (response.status === 409) return this.verify(await this.data(inspect), campaign.id, name, digest, blob.size);
+    if (!response.ok) throw Error('Drive no confirmó la carga. La salida sigue en cola.');
+    return this.verify(await response.json(), campaign.id, name, digest, blob.size);
+  }
+
+  verify(file, folder, name, digest, size) {
+    if (file.trashed || !file.parents?.includes(folder) || file.name !== name ||
+        file.sha256Checksum !== digest || Number(file.size) !== size) {
+      throw Error('El archivo de Drive no coincide con la salida o con la carpeta de campaña.');
+    }
+    return {file: name, sha256: digest};
+  }
+}

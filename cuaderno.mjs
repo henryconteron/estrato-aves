@@ -38,8 +38,8 @@ function requested(operation) {
   });
 }
 
-export async function openBook() {
-  const operation = indexedDB.open(DB_NAME, 4);
+export async function openBook(campaign) {
+  const operation = indexedDB.open(campaign ? DB_NAME + ':campana:' + campaign : DB_NAME, 4);
   operation.onupgradeneeded = ({oldVersion}) => {
     if (oldVersion < 1) {
       operation.result.createObjectStore('records', {keyPath: 'uid'});
@@ -101,7 +101,18 @@ export const writeShared = (db, catalog, changed = true) => transaction(db, 'sha
 
 export const readOutbox = db => transaction(db, 'outbox', 'readonly', tx => requested(tx.objectStore('outbox').getAll()));
 
-export function enqueueUpload(db, upload, selection) {
+export function reserveDriveFile(db, digest, id) {
+  return transaction(db, 'outbox', 'readwrite', async tx => {
+    const outbox = tx.objectStore('outbox');
+    const upload = await requested(outbox.get(digest));
+    if (!upload) throw Error('La salida ya no está en cola.');
+    if (upload.driveId) return upload.driveId;
+    await requested(outbox.put({...upload, driveId: id}));
+    return id;
+  });
+}
+
+export function enqueueUpload(db, upload, selection, trackSharedMap = true) {
   return transaction(db, ['outbox', 'visibility', 'records'], 'readwrite', async tx => {
     const outbox = tx.objectStore('outbox');
     const previous = await requested(outbox.get(upload.digest));
@@ -111,7 +122,7 @@ export function enqueueUpload(db, upload, selection) {
       if ((await requested(tx.objectStore('records').get(uid)))?.revision !== revision) {
         throw new Error('Una ficha cambió mientras se preparaba el envío. Vuelve a seleccionar la salida.');
       }
-      if (!restricted && !await requested(visibility.getKey(uid))) visibility.add({uid, pending: null});
+      if (trackSharedMap && !restricted && !await requested(visibility.getKey(uid))) visibility.add({uid, pending: null});
     }
     outbox.add(upload);
     return upload;
