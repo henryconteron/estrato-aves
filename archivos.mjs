@@ -184,6 +184,11 @@ async function makeZip(files) {
   return zip;
 }
 
+function qgisTime(value) {
+  // Older imported records can use the device's local time without a zone.
+  return /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : new Date(value).toISOString();
+}
+
 export function makeGpsPackage(records, route) {
   if (!records.length) throw new Error('No hay fichas en esta selección.');
   if (records.length > MAX_RECORDS) throw new Error('El paquete supera 4.000 fichas. Exporta un recorrido por vez.');
@@ -202,8 +207,8 @@ export function makeGpsPackage(records, route) {
       geometry: {type: 'Point', coordinates: [record.lon, record.lat]},
       properties: {
         uid: record.uid, revision: record.revision, tipo: record.kind, recorrido: record.route,
-        equipo: record.team || '', actualizado_utc: record.updatedAt,
-        fecha_utc: record.observedAt, especie: record.name, nombre_cientifico: record.scientific,
+        equipo: record.team || '', actualizado_utc: qgisTime(record.updatedAt),
+        fecha_utc: qgisTime(record.observedAt), especie: record.name, nombre_cientifico: record.scientific,
         certeza: record.certainty, deteccion: record.detection, identificacion: record.identification,
         ...identificationFields(record),
         cantidad: record.count, minutos: record.minutes, precision_m: record.accuracy,
@@ -212,11 +217,13 @@ export function makeGpsPackage(records, route) {
       },
     };
   });
+  const observations = new Blob([JSON.stringify({type: 'FeatureCollection', features})], {type: MIME});
+  if (observations.size > 48 * MIB) throw new Error('Los atributos superan 48 MB. Exporta un recorrido por vez para abrirlo en QGIS.');
   files.unshift(
     {name: 'estrato-aves.json', blob: new Blob([JSON.stringify({
       format: 'estrato-aves-qgis', version: 1, route, records: records.length,
     })], {type: MIME})},
-    {name: 'observaciones.geojson', blob: new Blob([JSON.stringify({type: 'FeatureCollection', features})], {type: MIME})},
+    {name: 'observaciones.geojson', blob: observations},
   );
   if (files.reduce((sum, file) => sum + file.blob.size, 0) > MAX_PACKAGE) {
     throw new Error('El paquete supera 128 MB. Exporta un recorrido por vez.');

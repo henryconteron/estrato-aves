@@ -9,7 +9,7 @@ import {mountMap} from './mapa.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './campanas-ui.mjs';
+import {activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -805,6 +805,7 @@ document.addEventListener('visibilitychange', () => {
 });
 if (activeCampaign) {
   $('map-refresh').hidden = true;
+  $('restricted-help').textContent = 'Marca los sitios delicados antes de cerrar la salida para excluirlos del envío a Drive. Los paquetes ya cerrados conservan la selección original.';
   $('map-source').parentElement.hidden = true;
   $('drive-help').textContent = 'Las salidas van a la carpeta de la campaña activa. Las fichas reservadas solo se incluyen en la descarga local si marcas esa opción.';
 }

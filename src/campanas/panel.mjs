@@ -1,13 +1,13 @@
-import {authorizeDrive, campaignId, loadDriveSdk} from './campanas-drive.mjs';
+import {authorizeDrive, campaignId, loadDriveSdk} from './drive.mjs';
+import {bookKey, campaignRegistry, displayName} from './cuadernos.mjs';
 
 const $ = id => document.getElementById(id);
 const base = new URL('.', location.href);
-const key = 'estrato-aves:campanas:' + base.pathname;
-const activeKey = key + ':activa';
+const registry = campaignRegistry(base, localStorage, navigator.locks);
+const pendingInvite = registry.key + ':invitacion';
 const pilot = 'piloto';
 const localName = 'Cuaderno local';
-const saved = readCampaigns();
-export const activeCampaign = saved.find(item => campaignKey(item) === localStorage.getItem(activeKey));
+export const activeCampaign = registry.active();
 export const campaignName = activeCampaign ? displayName(activeCampaign) : '';
 export const isSumacoCampaign = /\bSumaco\b/i.test(campaignName);
 let config;
@@ -15,32 +15,14 @@ let connection;
 let loading = false;
 let working = false;
 
-function displayName(campaign) { return campaign.name.replace(/^Estrato Aves - /, '').trim() || campaign.name; }
-
-function campaignKey(campaign) { return campaign.id + ':' + campaign.account; }
-export function activeBook() { return activeCampaign && campaignKey(activeCampaign); }
-
-function readCampaigns() {
-  try {
-    const list = JSON.parse(localStorage.getItem(key));
-    return Array.isArray(list) ? list.filter(item => typeof item?.name === 'string' &&
-      /^[\w-]{10,150}$/.test(item.id) && /^[\w-]{10,150}$/.test(item.account)) : [];
-  } catch { return []; }
-}
-
-function saveCampaign(campaign) {
-  const index = saved.findIndex(item => campaignKey(item) === campaignKey(campaign));
-  if (index >= 0) saved[index] = campaign;
-  else saved.push(campaign);
-  localStorage.setItem(key, JSON.stringify(saved));
-  renderList();
-}
+export function activeBook() { return activeCampaign && bookKey(activeCampaign); }
 
 function renderList() {
-  const options = saved.map(item => new Option(displayName(item), campaignKey(item)));
+  const options = registry.list().map(item => new Option(displayName(item), bookKey(item)));
   const select = $('campaign-select');
+  const selected = select.value;
   select.replaceChildren(new Option(localName, pilot), ...options);
-  select.value = activeBook() || pilot;
+  select.value = [...select.options].some(option => option.value === selected) ? selected : activeBook() || pilot;
 }
 
 function status(message) { $('campaign-status').textContent = message; }
@@ -48,6 +30,7 @@ function status(message) { $('campaign-status').textContent = message; }
 export function readCampaignLink() {
   const id = campaignId(new URLSearchParams(location.hash.slice(1)).get('campana') || '');
   if (!id) return false;
+  sessionStorage.setItem(pendingInvite, id);
   $('campaign-link').value = id;
   $('campanas').open = true;
   history.replaceState(null, '', '#exportar');
@@ -61,6 +44,7 @@ function paint() {
   $('campaign-create').disabled = working || !connection?.ready || !navigator.onLine;
   $('campaign-join').disabled = $('campaign-create').disabled;
   $('campaign-invite').hidden = !(activeCampaign?.owner && connection?.ready && connection.account === activeCampaign.account);
+  $('campaign-invite').querySelector('button').disabled = working || !navigator.onLine;
   $('campaign-drive-link').hidden = !activeCampaign;
   if (activeCampaign) $('campaign-drive-link').href = 'https://drive.google.com/drive/folders/' + activeCampaign.id;
   $('campaign-account').textContent = connection?.ready ? 'Cuenta conectada · ' + connection.email : '';
@@ -105,14 +89,13 @@ export async function sendCampaign(upload, assignId) {
 }
 
 function activateBook(key, nextPanel) {
-  if (key === pilot) localStorage.removeItem(activeKey);
-  else localStorage.setItem(activeKey, key);
+  registry.activate(key === pilot ? null : key);
   history.replaceState(null, '', '#' + nextPanel);
   location.reload();
 }
 
 async function renderInvitation(url) {
-  const {default: qrcode} = await import('./recursos/qrcode-generator.mjs');
+  const {default: qrcode} = await import('../../recursos/qrcode-generator.mjs');
   const code = qrcode(0, 'M');
   code.addData(url, 'Byte');
   code.make();
@@ -145,7 +128,13 @@ export function setupCampaigns({openPanel, beforeSwitch, retry}) {
   renderList();
   paint();
   if (activeCampaign) $('campanas').open = true;
-  readCampaignLink();
+  if (!readCampaignLink() && sessionStorage.getItem(pendingInvite)) {
+    $('campaign-link').value = sessionStorage.getItem(pendingInvite);
+    $('campanas').open = true;
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === registry.key) renderList();
+  });
   window.addEventListener('online', () => { paint(); if ($('campanas').open) campaignPanelOpened(); });
   window.addEventListener('offline', paint);
 
@@ -185,11 +174,14 @@ export function setupCampaigns({openPanel, beforeSwitch, retry}) {
   ]) {
     $(id).closest('form').addEventListener('submit', async event => {
       event.preventDefault();
+      if (working || !navigator.onLine || !connection?.ready) return;
       try {
         toggleBusy(true);
         const campaign = await operation();
-        saveCampaign(campaign);
-        $('campaign-select').value = campaignKey(campaign);
+        await registry.save(campaign);
+        renderList();
+        $('campaign-select').value = bookKey(campaign);
+        if (id === 'campaign-join') sessionStorage.removeItem(pendingInvite);
         status(confirmed + ' Pulsa Abrir cuaderno para entrar.');
       } catch (error) { status(error.message); }
       finally { toggleBusy(false); }
@@ -198,6 +190,7 @@ export function setupCampaigns({openPanel, beforeSwitch, retry}) {
 
   $('campaign-invite').addEventListener('submit', async event => {
     event.preventDefault();
+    if (working || !navigator.onLine || !connection?.ready) return;
     try {
       toggleBusy(true);
       await connection.invite(activeCampaign, $('campaign-email').value.trim());
