@@ -66,6 +66,14 @@ h3 { font-size: 1.22rem; line-height: 1.3; }
 .page-index { display: none; }
 #record-count { display: inline-block; min-width: 1.35em; padding: 0 .18rem; font-size: .78rem; background: var(--moss); border-radius: 5px; color: var(--pine); }
 main { padding-block: 1.5rem 3rem; }
+.campaign-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-bottom: .6rem; color: var(--forest); font-weight: 650; }
+.campaign-bar span { overflow-wrap: anywhere; }
+.campaign-settings { margin-bottom: 1rem; scroll-margin-top: 1rem; }
+.campaign-settings summary { cursor: pointer; color: var(--pine); font-weight: 700; }
+.campaign-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: .65rem 1rem; }
+.campaign-settings button { margin-block: .4rem; }
+#campaign-status:not(:empty) { margin-top: .6rem; }
+#campaign-qr { display: block; margin-top: .7rem; max-width: 100%; height: auto; image-rendering: pixelated; }
 [data-view] { scroll-margin-top: 10rem; }
 .intro { margin-bottom: 1.2rem; padding: .55rem 0 1.15rem; border-bottom: 1px solid #939d8a; }
 .intro p { color: var(--muted); margin-top: .55rem; max-width: 70ch; }
