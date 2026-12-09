@@ -79,6 +79,7 @@ main { padding-block: 1.5rem 3rem; }
 .intro p { color: var(--muted); margin-top: .55rem; max-width: 70ch; }
 .cover { display: grid; grid-template-columns: minmax(0,1fr) minmax(170px,27%); align-items: center; gap: .7rem; position: relative; padding: 0 0 .85rem; }
 .cover-copy { padding: .4rem 0; }
+.cover:has(.field-plate[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .locality { display: flex; align-items: center; gap: .4rem; margin-bottom: .7rem; color: var(--clay); }
 .locality::before { content: ''; width: 1.7rem; height: 2px; background: currentColor; margin-right: .2rem; }
 .field-plate { position: relative; justify-self: center; width: 100%; margin: 0; text-align: center;

@@ -5,12 +5,17 @@ const base = new URL('.', location.href);
 const key = 'estrato-aves:campanas:' + base.pathname;
 const activeKey = key + ':activa';
 const pilot = 'piloto';
+const localName = 'Cuaderno local';
 const saved = readCampaigns();
 export const activeCampaign = saved.find(item => campaignKey(item) === localStorage.getItem(activeKey));
+export const campaignName = activeCampaign ? displayName(activeCampaign) : '';
+export const isSumacoCampaign = /\bSumaco\b/i.test(campaignName);
 let config;
 let connection;
 let loading = false;
 let working = false;
+
+function displayName(campaign) { return campaign.name.replace(/^Estrato Aves - /, '').trim() || campaign.name; }
 
 function campaignKey(campaign) { return campaign.id + ':' + campaign.account; }
 export function activeBook() { return activeCampaign && campaignKey(activeCampaign); }
@@ -32,9 +37,9 @@ function saveCampaign(campaign) {
 }
 
 function renderList() {
-  const options = saved.map(item => new Option(item.name, campaignKey(item)));
+  const options = saved.map(item => new Option(displayName(item), campaignKey(item)));
   const select = $('campaign-select');
-  select.replaceChildren(new Option('Cuaderno de Sumaco', pilot), ...options);
+  select.replaceChildren(new Option(localName, pilot), ...options);
   select.value = activeBook() || pilot;
 }
 
@@ -50,7 +55,7 @@ export function readCampaignLink() {
 }
 
 function paint() {
-  $('current-campaign').textContent = activeCampaign?.name || 'Cuaderno de Sumaco';
+  $('current-campaign').textContent = campaignName || localName;
   $('campaign-open').disabled = working;
   $('campaign-connect').disabled = working || !config || !navigator.onLine;
   $('campaign-create').disabled = working || !connection?.ready || !navigator.onLine;

@@ -9,7 +9,7 @@ import {mountMap} from './mapa.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {activeBook, activeCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './campanas-ui.mjs';
+import {activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './campanas-ui.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -71,7 +71,7 @@ function openPanel(id, focus = true) {
     map?.show();
     updateSharedMap();
   }
-  document.title = $(id).querySelector('h1').textContent + ' · Estrato Aves';
+  document.title = [$(id).querySelector('h1').textContent, campaignName, 'Estrato Aves'].filter(Boolean).join(' · ');
   if (focus) {
     const title = $(id).querySelector('h1');
     title.tabIndex = -1;
@@ -625,7 +625,7 @@ function setupInvitation() {
   box.hidden = false;
   const ready = () => {
     input.hidden = activate.hidden = box.querySelector('label').hidden = true;
-    status.textContent = 'Dispositivo invitado al proyecto de Sumaco.';
+    status.textContent = 'Invitación del dispositivo activada.';
   };
   const info = 'Puedes guardar fichas sin señal. Activa tu invitación con conexión para compartir la salida.';
   status.textContent = info;
@@ -703,7 +703,7 @@ async function start() {
       showMessage('El cuaderno se actualizó en otra pestaña. Vuelve a abrirlo para continuar.', true);
     };
     state.shared = await readShared(state.db);
-    map = mountMap();
+    map = mountMap({sumaco: isSumacoCampaign});
     renderMapStatus();
     applyDraft(await readDraft(state.db));
     await refresh();
@@ -737,8 +737,13 @@ form.addEventListener('input', event => {
   if (['lat', 'lon'].includes(event.target.id)) $('accuracy').value = '';
   changed();
 });
-$('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos escritos y seleccionados en este dispositivo.';
-$('comparison').addEventListener('toggle', renderComparison);
+if (isSumacoCampaign) {
+  $('campaign-locality').hidden = false;
+  $('campaign-plate').hidden = false;
+  $('comparison').hidden = false;
+  $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos escritos y seleccionados en este dispositivo.';
+  $('comparison').addEventListener('toggle', renderComparison);
+}
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
 $('audio').addEventListener('change', async event => {

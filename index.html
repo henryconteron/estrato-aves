@@ -29,17 +29,17 @@
   <main class="wrap">
     <p id="message" class="message" role="status" hidden></p>
     <div class="campaign-bar">
-      <span id="current-campaign"></span>
+      <span id="current-campaign">Cuaderno local</span>
       <button id="campaigns-jump" type="button" class="btn subtle">Campañas</button>
     </div>
     <section id="registro" data-view>
       <div class="intro cover">
         <div class="cover-copy">
-          <div class="locality">Sumaco <span>·</span> Napo, Ecuador</div>
+          <div class="locality" id="campaign-locality" hidden>Sumaco <span>·</span> Napo, Ecuador</div>
           <h1 id="form-title">Registrar en campo</h1>
           <p>Guarda lo que viste, oíste o encontraste durante el recorrido.</p>
         </div>
-        <figure class="field-plate">
+        <figure class="field-plate" id="campaign-plate" hidden>
           <img src="recursos/aguila-cuaderno.webp" width="300" height="180" alt="">
           <figcaption>Spizaetus isidori</figcaption>
         </figure>
@@ -78,7 +78,7 @@
             </div>
             <label for="condiciones">Condiciones y límites de la observación</label><input id="condiciones" maxlength="500" placeholder="Hábitat, distancia aproximada, luz, ruido o qué quedó oculto">
             <label for="count">Número de aves</label><input id="count" name="count" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="Si lo sabes">
-            <details class="ident-details" id="comparison">
+            <details class="ident-details" id="comparison" hidden>
               <summary>Comparar mis rasgos con aves de Sumaco</summary>
               <p class="hint" id="comparison-scope"></p>
               <p id="comparison-status" role="status" class="hint"></p>
@@ -169,7 +169,7 @@
             <div id="map-markers"></div>
             <span id="map-scale" class="map-scale"></span>
           </div>
-          <div class="map-footer hint"><a id="map-attribution" href="https://www.naturalearthdata.com/about/terms-of-use/" target="_blank" rel="noopener noreferrer">Natural Earth · mapa de referencia</a></div>
+          <div class="map-footer hint" hidden><a id="map-attribution" target="_blank" rel="noopener noreferrer"></a></div>
           <details class="map-point-list"><summary>Buscar un punto en la lista del mapa</summary><div id="map-list"></div></details>
         </div>
         <section id="map-detail" class="card map-detail"><h2>Ficha de observación</h2><p class="hint">Selecciona un punto del mapa.</p></section>

@@ -1,7 +1,8 @@
 import {CERTAINTIES, ID_FIELDS, REVIEWS, observationTitle as displayName} from './cuaderno.mjs';
 
 const $ = id => document.getElementById(id);
-const DEFAULT = {lat: -.72, lon: -77.69, scale: 410};
+const WORLD_BOUNDS = [{lat: -90, lon: -180}, {lat: 90, lon: 180}];
+const SUMACO_BOUNDS = [{lat: -1.03, lon: -78.06}, {lat: -.40, lon: -77.45}];
 const date = new Intl.DateTimeFormat('es-EC', {dateStyle: 'medium', timeStyle: 'short'});
 const detection = {visual: 'Vista', auditiva: 'Oída', visual_y_auditiva: 'Vista y oída'};
 const normalized = text => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -13,12 +14,12 @@ function element(tag, text, className) {
   return node;
 }
 
-export function mountMap() {
+export function mountMap({sumaco = false} = {}) {
   const surface = $('map-surface');
   const canvas = $('map-background');
   const markers = $('map-markers');
   const detail = $('map-detail');
-  const view = {...DEFAULT};
+  const view = {lat: 0, lon: 0, scale: 1};
   let base;
   let selected;
   let detailRecord;
@@ -32,7 +33,7 @@ export function mountMap() {
   function center(lon, lat, scale) {
     view.lon = Math.max(-180, Math.min(180, lon));
     view.lat = Math.max(-90, Math.min(90, lat));
-    view.scale = Math.max(1.5, Math.min(600000, scale));
+    view.scale = Math.max(.25, Math.min(600000, scale));
   }
 
   function project(lon, lat, width, height) {
@@ -131,7 +132,7 @@ export function mountMap() {
     const width = surface.clientWidth;
     const height = surface.clientHeight;
     if (!width || !height) return;
-    const points = shown.length ? shown : DEFAULT_POINTS;
+    const points = shown.length ? shown : sumaco ? SUMACO_BOUNDS : WORLD_BOUNDS;
     let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
     for (const {lon, lat} of points) {
       w = Math.min(w, lon);
@@ -281,12 +282,16 @@ export function mountMap() {
     }
   });
   new ResizeObserver(() => { if (!fitted) fit(); else redraw(); }).observe(surface);
-  fetch('./recursos/mapa-napo.json').then(response => response.json()).then(data => {
-    base = data;
-    $('map-attribution').textContent = base.credit;
-    $('map-attribution').href = base.source;
-    redraw();
-  }).catch(() => { $('map-attribution').hidden = true; });
+  if (sumaco) {
+    fetch('./recursos/mapa-napo.json').then(response => response.json()).then(data => {
+      base = data;
+      const attribution = $('map-attribution');
+      attribution.textContent = base.credit;
+      attribution.href = base.source;
+      attribution.parentElement.hidden = false;
+      redraw();
+    }).catch(() => { /* The coordinate grid remains available. */ });
+  }
 
   return {
     update(local, shared) {
@@ -305,5 +310,3 @@ export function mountMap() {
     show() { if (!fitted) fit(); else redraw(); },
   };
 }
-
-const DEFAULT_POINTS = [{lat: -1.03, lon: -78.06}, {lat: -.40, lon: -77.45}];
