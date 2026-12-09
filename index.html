@@ -14,8 +14,12 @@
 <body>
   <header class="top">
     <div class="wrap top-inner">
-      <div class="brand"><img src="recursos/icon-192.png" width="44" height="44" alt=""><div><strong>Estrato Aves</strong><span>Cuaderno de campo</span></div></div>
+      <div class="brand"><img src="recursos/icon-192.png" width="32" height="32" alt=""><strong>Estrato Aves</strong></div>
       <div class="connection"><span id="network"></span><span id="offline-ready" role="status"></span></div>
+      <div class="campaign-bar">
+        <span id="current-campaign">Cuaderno local</span>
+        <button id="campaigns-jump" type="button" class="btn">Campañas</button>
+      </div>
     </div>
   </header>
   <nav class="nav" aria-label="Cuaderno">
@@ -28,28 +32,23 @@
   </nav>
   <main class="wrap">
     <p id="message" class="message" role="status" hidden></p>
-    <div class="campaign-bar">
-      <span id="current-campaign">Cuaderno local</span>
-      <button id="campaigns-jump" type="button" class="btn subtle">Campañas</button>
-    </div>
     <section id="registro" data-view>
       <div class="intro cover">
         <div class="cover-copy">
           <div class="locality" id="campaign-locality" hidden>Sumaco <span>·</span> Napo, Ecuador</div>
-          <h1 id="form-title">Registrar en campo</h1>
-          <p>Guarda lo que viste, oíste o encontraste durante el recorrido.</p>
+          <h1 id="form-title">Nueva ficha</h1>
         </div>
         <figure class="field-plate" id="campaign-plate" hidden>
           <img src="recursos/aguila-cuaderno.webp" width="300" height="180" alt="">
           <figcaption>Spizaetus isidori</figcaption>
         </figure>
       </div>
-      <div class="page-index" role="group" aria-label="Ir a una sección de la ficha">
-        <button type="button" data-jump="observacion-titulo">Observación</button>
-        <button type="button" data-jump="ubicacion-titulo">Ubicación</button>
-        <button type="button" data-jump="evidencia-titulo">Evidencia</button>
-      </div>
       <form id="observation" class="form-grid">
+        <div class="page-index" role="group" aria-label="Ir a una sección de la ficha">
+          <button type="button" data-jump="observacion-titulo" aria-current="location">Observación</button>
+          <button type="button" data-jump="ubicacion-titulo">Ubicación</button>
+          <button type="button" data-jump="evidencia-titulo">Evidencia</button>
+        </div>
         <section class="card">
           <h2 id="observacion-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">edit_note</span>Observación</h2>
           <label for="kind">Tipo de ficha</label>
@@ -58,11 +57,14 @@
             <option value="habitat">Hábitat o posible amenaza</option>
             <option value="sin_deteccion">Parada sin detección</option>
           </select>
-          <div class="row">
-            <div><label for="route">Recorrido o sitio <span class="required">*</span></label><input id="route" name="route" maxlength="120" list="routes" required placeholder="Ej. Sendero norte"><datalist id="routes"></datalist></div>
-            <div><label for="observed">Fecha y hora <span class="required">*</span></label><input id="observed" name="observed" type="datetime-local" required></div>
-          </div>
-          <label for="team">Equipo</label><input id="team" name="team" maxlength="100" placeholder="Ej. Equipo norte">
+          <label for="route">Recorrido o sitio <span class="required">*</span></label><input id="route" name="route" maxlength="120" list="routes" required placeholder="Ej. Sendero norte"><datalist id="routes"></datalist>
+          <details class="field-meta" id="field-meta">
+            <summary>Fecha y equipo <span id="field-date"></span></summary>
+            <div class="row">
+              <div><label for="observed">Fecha y hora <span class="required">*</span></label><input id="observed" name="observed" type="datetime-local" required></div>
+              <div><label for="team">Equipo</label><input id="team" name="team" maxlength="100" placeholder="Ej. Equipo norte"></div>
+            </div>
+          </details>
           <fieldset id="bird-fields">
             <legend>Identificación en campo</legend>
             <label for="detection">Cómo la detectaste</label>
@@ -132,7 +134,7 @@
           <div class="save-bar">
             <button id="save" class="btn primary" type="submit" disabled>Guardar ficha</button>
             <button id="cancel-edit" class="btn subtle" type="button" hidden>Salir de edición</button>
-            <span id="draft-status" class="hint" role="status"></span>
+            <span id="draft-status" class="hint" role="status">En este dispositivo</span>
           </div>
         </div>
       </form>

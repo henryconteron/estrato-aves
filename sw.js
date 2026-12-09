@@ -1,5 +1,5 @@
 const PREFIX = 'estrato-aves-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE = PREFIX + 'v0.9.2';
+const CACHE = PREFIX + 'v0.10.0';
 const SHELL = [
   'index.html', 'interface.css', 'aves.mjs', 'cuaderno.mjs', 'archivos.mjs', 'guia.mjs',
   'manifest.webmanifest', 'favicon.ico', 'recursos/icon-192.png', 'recursos/icon-512.png', 'recursos/aguila-andina.jpg',

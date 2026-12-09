@@ -19,6 +19,12 @@ const formKeys = ['kind', 'route', 'team', 'observed', 'name', 'scientific', 'ce
   'detection', 'identification', 'minutes', 'notes', 'lat', 'lon', 'accuracy', ...Object.keys(ID_FIELDS)];
 const mediaUrls = [];
 const displayTime = new Intl.DateTimeFormat('es-EC', {dateStyle: 'medium', timeStyle: 'short'});
+const fieldDate = new Intl.DateTimeFormat('es-EC', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+
+function showFieldDate() {
+  const value = new Date($('observed').value);
+  $('field-date').textContent = Number.isFinite(value.getTime()) ? fieldDate.format(value) : '';
+}
 let draftTimer;
 let retryTimer;
 let map;
@@ -43,6 +49,7 @@ function showMessage(text, isError = false, action = null) {
   if (action) target.append(button(action.label, action.run));
   target.classList.toggle('error', isError);
   target.hidden = false;
+  if (isError && matchMedia('(max-width: 740px)').matches) target.scrollIntoView({block: 'start'});
 }
 
 function report(error) {
@@ -151,9 +158,11 @@ function applyDraft(draft, route = '', team = '') {
   $('revision-ave').open = Boolean($('revision_id').value);
   state.dirty = Boolean(draft?.dirty);
   $('gps-status').textContent = 'Coordenadas decimales WGS84.';
-  $('form-title').textContent = state.editing ? 'Editar ficha' : 'Registrar en campo';
+  $('form-title').textContent = state.editing ? 'Editar ficha' : 'Nueva ficha';
+  $('field-meta').open = false;
+  showFieldDate();
   $('cancel-edit').hidden = !state.editing;
-  $('draft-status').textContent = state.dirty ? 'Borrador recuperado' : '';
+  $('draft-status').textContent = state.dirty ? 'Borrador recuperado' : 'En este dispositivo';
   chooseKind();
   renderMedia();
 }
@@ -294,7 +303,9 @@ async function submit(event) {
     const nextDraft = {fields: {route: record.route, team: record.team}};
     await saveRecord(state.db, record, state.editing?.revision || 0, nextDraft);
     applyDraft(null, record.route, record.team);
+    $('draft-status').textContent = 'Ficha guardada';
     showMessage('Ficha guardada en este dispositivo.', false, {label: 'Ver mis fichas', run: () => openPanel('fichas')});
+    if (matchMedia('(max-width: 740px)').matches) window.scrollTo(0, 0);
     await refresh();
     drainOutbox();
   } catch (error) {
@@ -716,10 +727,35 @@ async function start() {
 }
 
 document.querySelectorAll('[data-panel]').forEach(tab => tab.addEventListener('click', () => openPanel(tab.dataset.panel)));
-document.querySelectorAll('[data-jump]').forEach(item => item.addEventListener('click', () => {
+const sectionLinks = [...document.querySelectorAll('[data-jump]')];
+function markSection(current) {
+  for (const link of sectionLinks) {
+    if (link === current) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+let sectionFrame;
+function trackSection() {
+  if (sectionFrame || $('registro').hidden || !matchMedia('(max-width: 740px)').matches) return;
+  sectionFrame = requestAnimationFrame(() => {
+    sectionFrame = 0;
+    const readingLine = document.querySelector('.page-index').offsetHeight + 32;
+    let current = sectionLinks[0];
+    for (const link of sectionLinks) {
+      if ($(link.dataset.jump).getBoundingClientRect().top <= readingLine) current = link;
+    }
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) current = sectionLinks.at(-1);
+    markSection(current);
+  });
+}
+window.addEventListener('scroll', trackSection, {passive: true});
+window.addEventListener('resize', trackSection);
+sectionLinks.forEach(item => item.addEventListener('click', () => {
   const heading = $(item.dataset.jump);
   heading.focus({preventScroll: true});
   heading.scrollIntoView({block: 'start'});
+  markSection(item);
 }));
 window.addEventListener('hashchange', () => {
   readCampaignLink();
@@ -732,6 +768,7 @@ form.addEventListener('invalid', event => {
 }, true);
 form.addEventListener('input', event => {
   if (!formKeys.includes(event.target.id) && event.target.id !== 'restricted') return;
+  if (event.target.id === 'observed') showFieldDate();
   if (['kind', 'detection', 'revision_id'].includes(event.target.id)) chooseKind();
   if (['kind', 'detection', 'silueta', 'plumaje', 'conducta', 'voz', 'timbre'].includes(event.target.id)) renderComparison();
   if (['lat', 'lon'].includes(event.target.id)) $('accuracy').value = '';
