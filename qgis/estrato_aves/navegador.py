@@ -17,8 +17,20 @@ from .paquete import PACKAGE_LIMIT
 from .recepcion import CONFIG
 
 
-ORIGIN = "https://henryconteron.github.io"
-PAGE = ORIGIN + "/estrato-aves/qgis-drive.html"
+DEFAULT_PAGE = "https://henryconteron.github.io/estrato-aves/qgis-drive.html"
+
+
+def _app_page():
+    """Allow an institutional copy of the app, set as "app_page" in drive.json."""
+    try:
+        page = json.loads(CONFIG.read_text(encoding="utf-8-sig")).get("app_page", DEFAULT_PAGE)
+    except (OSError, ValueError, AttributeError):
+        page = DEFAULT_PAGE
+    match = re.fullmatch(r"(https://[a-z0-9.-]+(?::[0-9]+)?)/[^#?]*qgis-drive\.html", page or "")
+    return (match.group(1), page) if match else ("https://henryconteron.github.io", DEFAULT_PAGE)
+
+
+ORIGIN, PAGE = _app_page()
 DIGEST = re.compile(r"[0-9a-f]{64}")
 GOOGLE_ID = re.compile(r"[A-Za-z0-9_-]{10,150}")
 

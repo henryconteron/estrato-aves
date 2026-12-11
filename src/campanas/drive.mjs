@@ -5,6 +5,26 @@ const MARKER = 'campana-v1';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FIELDS = 'id,name,mimeType,appProperties,capabilities(canAddChildren,canShare),ownedByMe,trashed';
 const RECEIPT = 'id,name,parents,sha256Checksum,size,trashed';
+const LISTED = RECEIPT + ',description';
+const CHUNK = 8 * 1024 * 1024; // A multiple of 256 KiB, as Drive requires for resumable uploads.
+const INDEX = 'estrato-aves-versiones:';
+
+// The file description carries the UID and revision of each record, so other devices can
+// reconcile their queue without downloading the whole package.
+export function describeVersions(versions) {
+  const text = INDEX + JSON.stringify(versions);
+  return text.length <= 25000 ? text : '';
+}
+
+export function readDescribedVersions(description) {
+  if (typeof description !== 'string' || !description.startsWith(INDEX)) return null;
+  try {
+    const versions = JSON.parse(description.slice(INDEX.length));
+    const valid = Array.isArray(versions) && versions.length && versions.every(item => Array.isArray(item) && item.length === 2 &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item[0]) && Number.isSafeInteger(item[1]) && item[1] > 0);
+    return valid ? versions : null;
+  } catch { return null; }
+}
 const ID = /^[A-Za-z0-9_-]{10,150}$/;
 const api = (path, query) => DRIVE + path + (query ? '?' + new URLSearchParams(query) : '');
 const json = value => ({headers: {'Content-Type': 'application/json'}, body: JSON.stringify(value)});
@@ -182,7 +202,7 @@ export class DriveConnection {
     do {
       const page = await this.data(api('files', {
         q: "'" + campaign.id + "' in parents and trashed = false and name contains 'estrato-aves-'",
-        fields: 'nextPageToken,incompleteSearch,files(' + RECEIPT + ')',
+        fields: 'nextPageToken,incompleteSearch,files(' + LISTED + ')',
         pageSize: 1000, ...(pageToken && {pageToken}),
       }));
       if (page.incompleteSearch || !Array.isArray(page.files)) throw Error('Drive no devolvió el historial completo. La salida sigue en cola.');
@@ -190,7 +210,8 @@ export class DriveConnection {
         const match = /^estrato-aves-([a-f0-9]{64})\.zip$/.exec(file.name);
         if (!match) continue;
         this.verify(file, campaign.id, file.name, match[1], Number(file.size));
-        receipts.push({digest: match[1], driveId: file.id, name: file.name});
+        const versions = readDescribedVersions(file.description);
+        receipts.push({digest: match[1], driveId: file.id, name: file.name, ...(versions && {versions})});
       }
       pageToken = page.nextPageToken;
     } while (pageToken);
@@ -217,7 +238,8 @@ export class DriveConnection {
     const {digest, blob} = upload;
     const id = upload.driveId || await assignId(await this.reserveId());
     const name = 'estrato-aves-' + digest + '.zip';
-    const metadata = {id, name, mimeType: blob.type || 'application/zip', parents: [campaign.id]};
+    const metadata = {id, name, mimeType: blob.type || 'application/zip', parents: [campaign.id],
+      ...(upload.versions && describeVersions(upload.versions) && {description: describeVersions(upload.versions)})};
     const inspect = api('files/' + id, {fields: RECEIPT});
     const existing = await this.request(inspect);
     if (existing.ok) return this.verify(await existing.json(), campaign.id, name, digest, blob.size);
@@ -246,13 +268,37 @@ export class DriveConnection {
       const session = new URL(start.headers.get('Location') || '/invalid', UPLOAD);
       if (session.origin !== new URL(UPLOAD).origin || session.pathname !== new URL(UPLOAD).pathname ||
           !session.searchParams.has('upload_id')) throw Error('Drive no devolvió una sesión de carga válida.');
-      response = await this.request(session.href, {
-        method: 'PUT', headers: {'Content-Type': 'application/zip'}, body: blob,
-      });
+      response = await this.uploadChunks(session.href, blob);
     }
     if (response.status === 409) return this.verify(await this.data(inspect), campaign.id, name, digest, blob.size);
     if (!response.ok) throw Error('Drive no confirmó la carga. La salida sigue en cola.');
     return this.verify(await response.json(), campaign.id, name, digest, blob.size);
+  }
+
+  // Send the package in chunks. After a dropped connection, ask Drive how much arrived and resume.
+  async uploadChunks(href, blob) {
+    let offset = 0;
+    let failures = 0;
+    for (;;) {
+      const end = Math.min(offset + CHUNK, blob.size);
+      let response;
+      try {
+        response = await this.request(href, {
+          method: 'PUT', body: blob.slice(offset, end),
+          headers: {'Content-Range': 'bytes ' + offset + '-' + (end - 1) + '/' + blob.size},
+        });
+      } catch (error) {
+        if (!this.ready || ++failures > 4) throw error;
+        response = await this.request(href, {method: 'PUT', headers: {'Content-Range': 'bytes */' + blob.size}});
+      }
+      if (response.status !== 308) return response;
+      const range = /^bytes=0-(\d+)$/.exec(response.headers.get('Range') || '');
+      const next = range ? Number(range[1]) + 1 : 0;
+      if (next <= offset && next !== end) {
+        if (++failures > 4) throw Error('Drive no avanzó con la carga. La salida sigue en cola.');
+      } else failures = 0;
+      offset = next;
+    }
   }
 
   verify(file, folder, name, digest, size) {

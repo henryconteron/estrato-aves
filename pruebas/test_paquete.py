@@ -1,0 +1,57 @@
+"""The QGIS reader accepts packages built by the app, including 0.15.0 fields."""
+
+import json
+import subprocess
+import sys
+import unittest
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "qgis" / "estrato_aves"))
+import paquete  # noqa: E402
+
+SCRIPT = """
+import {readFile} from 'node:fs/promises';
+import {makeGpsPackage, readBackup} from './archivos.mjs';
+const records = await readBackup(new Blob([await readFile('recursos/salida-ficticia.json')]));
+records[0] = {...records[0], restricted: true, visit: 'V1', point: 'P03', observer: 'OBS2', altitude: 1843,
+  altitudeAccuracy: 9, coordSource: 'gps', gpsSamples: 6, appVersion: '0.15.0'};
+records[1] = {...records[1], archived: true};
+const blob = await makeGpsPackage(records, 'DEMO', {shared: true});
+process.stdout.write(Buffer.from(await blob.arrayBuffer()));
+"""
+
+
+class PaqueteTest(unittest.TestCase):
+    def test_paquete_compartido(self):
+        data = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], cwd=ROOT, capture_output=True, check=True).stdout
+        with ZipFile(BytesIO(data)) as package:
+            rows, media = paquete.read_features(package)
+            manifest = json.loads(package.read("estrato-aves.json"))
+        self.assertEqual(manifest["app"], "0.15.0")
+        props = {p["uid"]: p for _, p in rows}
+        first = rows[0][1]
+        self.assertEqual(first["visita"], "V1")
+        self.assertTrue(first["coordenada_generalizada"])
+        self.assertEqual(rows[0][0][1], round(rows[0][0][1], 2))
+        self.assertTrue(any(p["archivada"] for p in props.values()))
+        self.assertTrue(all(name.split("/")[1].split("_")[0].split(".")[0] in props for name in media))
+
+    def test_rechaza_origen_desconocido(self):
+        data = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], cwd=ROOT, capture_output=True, check=True).stdout
+        source = ZipFile(BytesIO(data))
+        altered = BytesIO()
+        with ZipFile(altered, "w") as target:
+            for item in source.infolist():
+                content = source.read(item)
+                if item.filename == "observaciones.geojson":
+                    content = content.replace(b'"origen_coordenadas":"gps"', b'"origen_coordenadas":"satelite"')
+                target.writestr(item, content)
+        with ZipFile(altered) as package, self.assertRaises(ValueError):
+            paquete.read_features(package)
+
+
+if __name__ == "__main__":
+    unittest.main()

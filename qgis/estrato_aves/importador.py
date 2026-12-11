@@ -7,7 +7,9 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from osgeo import ogr
-from qgis.PyQt.QtCore import QLockFile, QVariant
+from datetime import datetime, timezone
+
+from qgis.PyQt.QtCore import QDateTime, QLockFile, QVariant
 from qgis.core import (
     QgsEditorWidgetSetup,
     QgsFeature,
@@ -30,7 +32,11 @@ FIELDS = (
     ("tipo", QVariant.String, "Tipo de ficha"),
     ("recorrido", QVariant.String, "Recorrido"),
     ("equipo", QVariant.String, "Equipo"),
-    ("fecha_utc", QVariant.String, "Fecha y hora (UTC)"),
+    ("fecha_utc", QVariant.String, "Fecha y hora (UTC, texto)"),
+    ("fecha", QVariant.DateTime, "Fecha y hora"),
+    ("visita", QVariant.String, "Visita"),
+    ("punto", QVariant.String, "Punto"),
+    ("observador", QVariant.String, "Código de quien observa"),
     ("actualizado_utc", QVariant.String, "Última edición (UTC)"),
     ("especie", QVariant.String, "Nombre común o grupo"),
     ("nombre_cientifico", QVariant.String, "Nombre científico"),
@@ -41,13 +47,27 @@ FIELDS = (
     ("cantidad", QVariant.Int, "Número de aves"),
     ("minutos", QVariant.Int, "Minutos en el punto"),
     ("precision_m", QVariant.Double, "Precisión GPS (m)"),
+    ("altitud_m", QVariant.Double, "Altitud (m)"),
+    ("precision_altitud_m", QVariant.Double, "Precisión de altitud (m)"),
+    ("origen_coordenadas", QVariant.String, "Origen de las coordenadas"),
+    ("lecturas_gps", QVariant.Int, "Lecturas GPS promediadas"),
     ("reservado", QVariant.Bool, "Ubicación reservada"),
+    ("coordenada_generalizada", QVariant.Bool, "Coordenada generalizada"),
+    ("archivada", QVariant.Bool, "Archivada (retirada de la campaña)"),
+    ("version_app", QVariant.String, "Versión de la app"),
     ("notas", QVariant.String, "Notas de campo"),
     ("foto_1", QVariant.String, "Foto 1"),
     ("foto_2", QVariant.String, "Foto 2"),
     ("foto_3", QVariant.String, "Foto 3"),
     ("audio", QVariant.String, "Audio"),
 )
+
+
+def _value(name, props):
+    if name == "fecha":
+        stamp = datetime.fromisoformat(props["fecha_utc"].replace("Z", "+00:00")).astimezone(timezone.utc)
+        return QDateTime.fromString(stamp.strftime("%Y-%m-%dT%H:%M:%S"), "yyyy-MM-ddTHH:mm:ss")
+    return props.get(name)
 
 
 def _write_geopackage(rows, path):
@@ -59,7 +79,7 @@ def _write_geopackage(rows, path):
     for point, props in rows:
         feature = QgsFeature(source.fields())
         feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(*point)))
-        feature.setAttributes([props.get(name) for name, _, _ in FIELDS])
+        feature.setAttributes([_value(name, props) for name, _, _ in FIELDS])
         features.append(feature)
     success, _ = provider.addFeatures(features)
     if not success:
@@ -119,6 +139,7 @@ def merge_snapshot(snapshot, target):
     if not source or not dest:
         raise ValueError("No se pudieron abrir las capas de la campaña.")
     layer = dest.GetLayerByName("observaciones")
+    _upgrade_schema(layer)
     if dest.StartTransaction() != 0:
         raise ValueError("El GeoPackage está ocupado.")
     try:
@@ -145,6 +166,23 @@ def merge_snapshot(snapshot, target):
     except Exception:
         dest.RollbackTransaction()
         raise
+
+
+VISIBLE = '"archivada" IS NULL OR "archivada" = 0'
+_OGR_TYPES = {QVariant.String: ogr.OFTString, QVariant.LongLong: ogr.OFTInteger64, QVariant.Int: ogr.OFTInteger,
+              QVariant.Double: ogr.OFTReal, QVariant.Bool: ogr.OFTInteger, QVariant.DateTime: ogr.OFTDateTime}
+
+
+def _upgrade_schema(layer):
+    """Add the fields introduced in later versions to a campaign layer created earlier."""
+    definition = layer.GetLayerDefn()
+    for name, kind, _ in FIELDS:
+        if definition.GetFieldIndex(name) < 0:
+            field = ogr.FieldDefn(name, _OGR_TYPES[kind])
+            if kind == QVariant.Bool:
+                field.SetSubType(ogr.OFSTBoolean)
+            if layer.CreateField(field) != 0:
+                raise ValueError(f"No se pudo añadir el campo {name} a la capa de la campaña.")
 
 
 def open_layer(snapshot):
@@ -184,7 +222,9 @@ def open_layer(snapshot):
     for node in previous_layers:
         node.setItemVisibilityChecked(False)
     for layer in project.mapLayers().values():
-        if layer.source() == source:
+        if layer.source().split("|subset=")[0] == source:
+            if not layer.subsetString():
+                layer.setSubsetString(VISIBLE)
             layer.dataProvider().reloadData()
             layer.updateExtents(True)
             layer.triggerRepaint()
@@ -192,6 +232,9 @@ def open_layer(snapshot):
     layer = QgsVectorLayer(source, "Estrato Aves · " + parent.name, "ogr")
     if not layer.isValid():
         raise ValueError("QGIS no pudo abrir la capa del GeoPackage.")
+    # Archived records stay in the file as a generalized tombstone, so an older revision
+    # cannot bring them back, but the campaign layer hides them.
+    layer.setSubsetString(VISIBLE)
     layer.setCustomProperty("estrato_aves/field_audio", True)
     for name, _, label in FIELDS:
         idx = layer.fields().indexFromName(name)

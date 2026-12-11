@@ -77,7 +77,8 @@
         <p><a id="campaign-drive-link" target="_blank" rel="noopener noreferrer" hidden>Abrir carpeta de esta campaña en Drive</a></p>
         <details class="ident-details">
           <summary>Datos de este dispositivo</summary>
-          <p class="hint">Estrato Aves · versión 0.14.0</p>
+          <p class="hint">Estrato Aves · versión 0.15.0</p>
+          <p id="storage-status" class="hint" role="status"></p>
           <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
           <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
           <p id="reset-status" class="hint" role="status"></p>
@@ -109,6 +110,12 @@
             <option value="sin_deteccion">Parada sin detección</option>
           </select>
           <label for="route">Recorrido o sitio <span class="required">*</span></label><input id="route" name="route" maxlength="120" list="routes" required placeholder="Ej. Sendero norte"><datalist id="routes"></datalist>
+          <div class="row three">
+            <div><label for="visit">Visita</label><input id="visit" name="visit" maxlength="40" placeholder="Ej. V1" autocapitalize="characters" spellcheck="false"></div>
+            <div><label for="point">Punto</label><input id="point" name="point" maxlength="40" placeholder="Ej. P03" autocapitalize="characters" spellcheck="false"></div>
+            <div><label for="observer">Quien observa</label><input id="observer" name="observer" maxlength="40" placeholder="Código, ej. OBS2" autocapitalize="characters" spellcheck="false"></div>
+          </div>
+          <p class="hint">Visita y código de quien observa se conservan para la ficha siguiente.</p>
           <details class="field-meta" id="field-meta">
             <summary>Fecha y equipo <span id="field-date"></span></summary>
             <div class="row">
@@ -169,20 +176,22 @@
               <div><label for="lat">Latitud <span class="required">*</span></label><input id="lat" name="lat" type="number" inputmode="decimal" min="-90" max="90" step="any" required placeholder="-0.000000"></div>
               <div><label for="lon">Longitud <span class="required">*</span></label><input id="lon" name="lon" type="number" inputmode="decimal" min="-180" max="180" step="any" required placeholder="-00.000000"></div>
             </div>
-            <label for="accuracy">Precisión estimada (m)</label><input id="accuracy" name="accuracy" type="number" min="0" step="any" inputmode="decimal">
+            <div class="row">
+              <div><label for="accuracy">Precisión estimada (m)</label><input id="accuracy" name="accuracy" type="number" min="0" step="any" inputmode="decimal"></div>
+              <div><label for="altitude">Altitud (m)</label><input id="altitude" name="altitude" type="number" min="-500" max="9000" step="any" inputmode="decimal"></div>
+            </div>
+            <input id="altitudeAccuracy" type="hidden"><input id="coordSource" type="hidden"><input id="gpsSamples" type="hidden">
             <label class="check"><input id="restricted" name="restricted" type="checkbox"> Ubicación reservada</label>
             <p class="hint" id="restricted-help">Úsala para nidos, dormideros u otros sitios delicados. Si la ficha ya se compartió, se retirará del mapa de los demás equipos cuando sincronicen.</p>
           </section>
           <section class="card">
             <div class="section-row"><h2 id="evidencia-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">attach_file</span>Evidencia</h2><span id="photo-count" class="hint">0 de 3 fotos</span></div>
             <button type="button" id="record-audio" class="btn subtle">Grabar con el micrófono</button>
-            <label for="audio" id="audio-label">Adjuntar audio</label>
-            <input class="audio-picker" id="audio" type="file" accept="audio/*" aria-describedby="audio-help audio-status">
+            <label class="btn subtle file-button"><span id="audio-label">Adjuntar audio</span><input id="audio" type="file" accept="audio/*" aria-describedby="audio-help audio-status"></label>
             <p id="audio-help" class="hint">Elige una grabación guardada en el celular. MP3, WAV, M4A, OGG, Opus, WebM o AAC, hasta 15 MB.</p>
             <details class="audio-fallback">
               <summary>Buscar desde Archivos</summary>
-              <label for="audio-file">Elegir una grabación entre todos los archivos</label>
-              <input class="audio-picker" id="audio-file" type="file" aria-describedby="audio-help audio-status">
+              <label class="btn subtle file-button">Elegir una grabación entre todos los archivos<input id="audio-file" type="file" aria-describedby="audio-help audio-status"></label>
             </details>
             <p id="audio-status" class="hint" role="status"></p>
             <div class="actions">

@@ -1,0 +1,9 @@
+{
+  "name": "estrato-aves",
+  "version": "0.15.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test pruebas/*.test.mjs && python3 -I -m unittest discover -s pruebas -p \"test_*.py\""
+  }
+}
