@@ -24,4 +24,7 @@ Al sincronizar sin señal, la app prepara la salida con las fichas pendientes de
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 
-En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…** y selecciona la carpeta local de la campaña en Drive para escritorio. El complemento 0.7.0 carga sus paquetes en una capa y conserva la revisión más alta de cada ficha. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto. Puedes volver a sincronizar para cambiar de campaña. Cada carpeta conserva su propio GeoPackage y sus adjuntos.
+En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.8.0 ofrece dos opciones:
+
+- **Conectar con Google…** abre el navegador de la misma computadora. Conecta una cuenta con acceso, elige la carpeta de la campaña y pulsa **Traer fichas a QGIS**. Si el navegador pide permiso de red local, permite la conexión con QGIS. Google gestiona el inicio de sesión. El complemento recibe los paquetes y conserva una copia local con sus fotos y audios. Vuelve a sincronizar para recibir las siguientes salidas.
+- **Usar carpeta local…** lee la campaña desde Drive para escritorio. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto.

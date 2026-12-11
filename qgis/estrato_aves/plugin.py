@@ -2,12 +2,14 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from qgis.PyQt.QtCore import QEvent, QObject, QUrl
+from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import QAction, QApplication, QFileDialog, QMessageBox
 from qgis.PyQt import sip
 from qgis.gui import QgsAttributeForm, QgsMediaWidget
 from qgis.core import QgsProject, QgsSettings
 
 from .importador import import_package, open_layer
+from .navegador import BrowserSync
 from .recepcion import DriveReceiver, select_inbox, settings
 
 
@@ -47,6 +49,7 @@ class EstratoAvesPlugin:
         self.action = None
         self.drive_action = None
         self.receiver = None
+        self.web_sync = None
 
     def initGui(self):
         self.field_audio = FieldAudioOutput()
@@ -68,6 +71,8 @@ class EstratoAvesPlugin:
             self.restart_drive()
 
     def unload(self):
+        if self.web_sync:
+            self.web_sync.close()
         QApplication.instance().removeEventFilter(self.field_audio)
         QgsProject.instance().readProject.disconnect(self.restart_drive)
         QgsProject.instance().cleared.disconnect(self.restart_drive)
@@ -106,6 +111,29 @@ class EstratoAvesPlugin:
         self.iface.messageBar().pushSuccess("Estrato Aves", f"{label}: {layer.featureCount()} ficha(s).")
 
     def sync_drive(self):
+        dialog = QMessageBox(self.iface.mainWindow())
+        dialog.setWindowTitle("Sincronizar con Drive")
+        dialog.setText("¿Cómo quieres abrir la campaña?")
+        online = dialog.addButton("Conectar con Google…", QMessageBox.ButtonRole.AcceptRole)
+        local = dialog.addButton("Usar carpeta local…", QMessageBox.ButtonRole.ActionRole)
+        dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(online)
+        dialog.exec()
+        if dialog.clickedButton() == local:
+            self.sync_local()
+        elif dialog.clickedButton() == online:
+            try:
+                if self.web_sync:
+                    self.web_sync.close()
+                self.web_sync = BrowserSync()
+                if not QDesktopServices.openUrl(QUrl(self.web_sync.url())):
+                    self.web_sync.close()
+                    raise OSError("No se pudo abrir el navegador predeterminado.")
+                self.iface.messageBar().pushInfo("Estrato Aves", "Elige la cuenta y la campaña en el navegador. Mantén QGIS abierto.")
+            except OSError as exc:
+                self.iface.messageBar().pushWarning("Estrato Aves", str(exc))
+
+    def sync_local(self):
         current = settings()
         folder = QFileDialog.getExistingDirectory(self.iface.mainWindow(), "Selecciona la carpeta de campaña en Drive para escritorio",
                                                   str(current[0]) if current else "")

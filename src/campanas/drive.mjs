@@ -116,16 +116,17 @@ export class DriveConnection {
     return this.validateFolder(folder);
   }
 
-  validateFolder(folder) {
+  validateFolder(folder, readOnly = false) {
     if (!ID.test(folder?.id || '') || folder.trashed || folder.mimeType !== FOLDER ||
-        folder.appProperties?.estratoAves !== MARKER || !folder.capabilities?.canAddChildren) {
-      throw Error('Elige la carpeta de campaña del QR con una cuenta invitada como editora.');
+        folder.appProperties?.estratoAves !== MARKER || (!readOnly && !folder.capabilities?.canAddChildren)) {
+      throw Error(readOnly ? 'Elige una carpeta de campaña creada por Estrato Aves.' : 'Elige la carpeta de campaña del QR con una cuenta invitada como editora.');
     }
     return {id: folder.id, name: folder.name, account: this.account, owner: folder.ownedByMe === true};
   }
 
-  async open(id) {
-    return this.validateFolder(await this.data(api('files/' + id, {fields: FIELDS})));
+  async open(id, readOnly = false) {
+    if (!ID.test(id)) throw Error('Elige una carpeta válida de Drive.');
+    return this.validateFolder(await this.data(api('files/' + id, {fields: FIELDS})), readOnly);
   }
 
   async join(id, config) {
@@ -134,13 +135,20 @@ export class DriveConnection {
     const response = await this.request(api('files/' + id, {fields: FIELDS}));
     if (response.ok) return this.validateFolder(await response.json());
     if (response.status !== 403 && response.status !== 404) throw Error('Drive no pudo verificar la campaña.');
+    const folder = await this.pickFolder(config, 'Selecciona en Drive la carpeta indicada por tu anfitrión', true);
+    if (folder !== id) throw Error('La carpeta seleccionada debe coincidir con la del QR.');
+    return this.open(id);
+  }
+
+  pickFolder(config, title, sharedOnly = false) {
     const picker = globalThis.google.picker;
-    const folder = await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const view = new picker.DocsView(picker.ViewId.FOLDERS)
-        .setIncludeFolders(true).setSelectFolderEnabled(true).setOwnedByMe(false);
+        .setIncludeFolders(true).setSelectFolderEnabled(true);
+      if (sharedOnly) view.setOwnedByMe(false);
       const dialog = new picker.PickerBuilder().addView(view).setAppId(config.appId)
         .setDeveloperKey(config.pickerKey).setOAuthToken(this.#token).setOrigin(location.origin)
-        .setTitle('Selecciona en Drive la carpeta indicada por tu anfitrión')
+        .setTitle(title)
         .setCallback(result => {
           if (result.action === picker.Action.PICKED) resolve(result.docs[0]?.id);
           if (result.action === picker.Action.CANCEL) reject(Error('Se cerró el selector de Drive.'));
@@ -148,8 +156,6 @@ export class DriveConnection {
         }).build();
       dialog.setVisible(true);
     });
-    if (folder !== id) throw Error('La carpeta seleccionada debe coincidir con la del QR.');
-    return this.open(id);
   }
 
   async invite(campaign, email) {
@@ -168,9 +174,9 @@ export class DriveConnection {
     return ids[0];
   }
 
-  async campaignPackages(campaign) {
+  async campaignPackages(campaign, readOnly = false) {
     if (this.account !== campaign.account) throw Error('Conecta la cuenta de esta campaña.');
-    await this.open(campaign.id);
+    await this.open(campaign.id, readOnly);
     const receipts = [];
     let pageToken;
     do {
