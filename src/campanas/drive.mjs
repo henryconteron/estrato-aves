@@ -168,6 +168,29 @@ export class DriveConnection {
     return ids[0];
   }
 
+  async campaignPackages(campaign) {
+    if (this.account !== campaign.account) throw Error('Conecta la cuenta de esta campaña.');
+    await this.open(campaign.id);
+    const receipts = [];
+    let pageToken;
+    do {
+      const page = await this.data(api('files', {
+        q: "'" + campaign.id + "' in parents and trashed = false and name contains 'estrato-aves-'",
+        fields: 'nextPageToken,incompleteSearch,files(' + RECEIPT + ')',
+        pageSize: 1000, ...(pageToken && {pageToken}),
+      }));
+      if (page.incompleteSearch || !Array.isArray(page.files)) throw Error('Drive no devolvió el historial completo. La salida sigue en cola.');
+      for (const file of page.files) {
+        const match = /^estrato-aves-([a-f0-9]{64})\.zip$/.exec(file.name);
+        if (!match) continue;
+        this.verify(file, campaign.id, file.name, match[1], Number(file.size));
+        receipts.push({digest: match[1], driveId: file.id, name: file.name});
+      }
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return receipts;
+  }
+
   async historicalPackage(campaign, receipt) {
     if (this.account !== campaign.account || !ID.test(receipt.driveId || '')) throw Error('Conecta la cuenta original de esta campaña.');
     const path = 'files/' + receipt.driveId;

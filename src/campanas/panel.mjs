@@ -159,6 +159,11 @@ export function historicalPackage(receipt) {
   return connection.historicalPackage(activeCampaign, receipt);
 }
 
+export function campaignPackages() {
+  if (!connection?.ready) throw Error('Conecta Drive en Campañas para comprobar y enviar la salida pendiente.');
+  return connection.campaignPackages(activeCampaign);
+}
+
 function activateBook(key, nextPanel) {
   if (key === pilot) sessionStorage.setItem(legacyKey, '1');
   else sessionStorage.removeItem(legacyKey);

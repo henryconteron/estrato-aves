@@ -20,7 +20,7 @@ Para repetir el primer inicio en un celular, abre **Campañas → Datos de este 
 
 El código de campañas está en [src/campanas](src/campanas). El panel gestiona los controles y las invitaciones por QR. El registro de cuadernos conserva la selección local por carpeta y cuenta. El adaptador de Drive comprueba los permisos y verifica cada entrega. Las fichas y la cola de cada cuaderno se guardan en IndexedDB.
 
-Al sincronizar, la app compara el código y la revisión de cada ficha con los paquetes en cola y entregados de ese cuaderno. Envía las fichas nuevas o editadas con sus adjuntos. Conecta Drive la primera vez si tienes entregas de campaña de una versión anterior. Marca los sitios reservados antes de cerrar la salida. La descarga manual sigue incluyendo la selección completa.
+Al sincronizar sin señal, la app prepara la salida con las fichas pendientes del cuaderno. Antes de subirla, consulta los paquetes de la carpeta de la campaña en Drive y compara el código y la revisión de cada ficha. Si ya está todo en Drive, termina sin crear otro ZIP. Si solo falta una parte, envía esa parte con sus adjuntos. Marca los sitios reservados antes de cerrar la salida. La descarga manual sigue incluyendo la selección completa.
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 

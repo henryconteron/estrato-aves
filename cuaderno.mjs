@@ -137,6 +137,29 @@ export function indexReceipt(db, digest, versions) {
   });
 }
 
+export function rememberDelivery(db, receipt, versions) {
+  return transaction(db, 'outbox', 'readwrite', async tx => {
+    const store = tx.objectStore('outbox');
+    const row = await requested(store.get(receipt.digest));
+    if (row?.versions && !row.blob) return;
+    const {blob, ...details} = row || {};
+    store.put({...details, ...receipt, versions, remoteOnly: !row,
+      deliveredAt: row?.deliveredAt || new Date().toISOString()});
+  });
+}
+
+// Swap the immutable offline snapshot only once the replacement is ready.
+export function replaceQueued(db, original, next) {
+  return transaction(db, 'outbox', 'readwrite', async tx => {
+    const store = tx.objectStore('outbox');
+    if (!(await requested(store.get(original)))?.blob) return null;
+    const existing = next && await requested(store.get(next.digest));
+    if (next && !existing) store.add(next);
+    store.delete(original);
+    return existing ? (existing.blob ? existing : null) : next;
+  });
+}
+
 export function reserveDriveFile(db, digest, id) {
   return transaction(db, 'outbox', 'readwrite', async tx => {
     const outbox = tx.objectStore('outbox');

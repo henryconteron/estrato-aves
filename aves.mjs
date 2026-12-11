@@ -2,14 +2,14 @@ import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
-  reserveDriveFile, eraseNotebooks, unsentRecords, indexReceipt,
+  reserveDriveFile, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
 } from './cuaderno.mjs';
-import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions} from './archivos.mjs';
+import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions, selectFromPackage, packageDigest} from './archivos.mjs';
 import {mountMap} from './mapa.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns, historicalPackage} from './src/campanas/panel.mjs';
+import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -528,13 +528,49 @@ async function refreshOutbox() {
 
 function renderDrive() {
   const pending = state.outbox.filter(upload => upload.blob).length;
-  const delivered = state.outbox.length - pending;
+  const delivered = state.outbox.filter(row => !row.blob && !row.remoteOnly).length;
   const labels = [];
   if (!activeCampaign && state.withdrawals.length) labels.push('Retiros del mapa pendientes: ' + state.withdrawals.length + '.');
   if (pending) labels.push(pending + (pending === 1 ? ' salida pendiente.' : ' salidas pendientes.'));
   if (delivered) labels.push(delivered + (delivered === 1 ? ' salida entregada a ' : ' salidas entregadas a ') + (google ? 'Drive.' : 'Drive para escritorio.'));
   labels.push(state.driveNotice || (pending && !navigator.onLine ? 'Se intentará enviar cuando vuelva la conexión.' : 'Las salidas se guardan en cola antes de enviarlas.'));
   $('drive-status').textContent = labels.join(' ');
+}
+
+async function reconcileCampaignQueue(db, upload) {
+  const known = new Map((await readOutbox(db)).map(row => [row.digest, row]));
+  if (!known.get(upload.digest)?.blob) return null;
+  const published = [];
+  for (const receipt of await campaignPackages()) {
+    const row = known.get(receipt.digest);
+    const versions = row?.versions || await packageVersions(row?.blob || await historicalPackage(receipt));
+    if (!row?.versions || row.blob) await rememberDelivery(db, receipt, versions);
+    published.push({versions});
+  }
+  const versions = upload.versions || await packageVersions(upload.blob);
+  const changes = unsentRecords(versions.map(([uid, revision]) => ({uid, revision})), published);
+  if (changes.length === versions.length) return upload;
+  if (!changes.length) return replaceQueued(db, upload.digest, null);
+  const blob = await selectFromPackage(upload.blob, new Set(changes.map(row => row.uid)));
+  return replaceQueued(db, upload.digest, {
+    blob, digest: await packageDigest(blob), route: upload.route, enqueuedAt: upload.enqueuedAt,
+    versions: changes.map(({uid, revision}) => [uid, revision]),
+  });
+}
+
+async function sendQueued(original) {
+  const upload = activeCampaign ? await reconcileCampaignQueue(state.db, original) : original;
+  if (!upload) return false;
+  const {digest, blob} = upload;
+  if (!upload.versions) await indexReceipt(state.db, digest, await packageVersions(blob));
+  const receipt = activeCampaign
+    ? await sendCampaign(upload, id => reserveDriveFile(state.db, digest, id))
+    : await deliverPackage(digest, blob);
+  if (receipt?.sha256 !== digest || receipt.file !== 'estrato-aves-' + digest + '.zip') {
+    throw Error(receipt?.error || 'La bandeja de Drive aún no respondió.');
+  }
+  await acknowledgeUpload(state.db, digest, receipt.file);
+  return true;
 }
 
 async function drainOutbox() {
@@ -563,18 +599,14 @@ async function drainOutbox() {
       }
       await acknowledgeWithdrawal(state.db, uid, revision);
     }
+    let sent = false;
     for (const upload of pending) {
-      const {digest, blob} = upload;
-      if (!upload.versions) await indexReceipt(state.db, digest, await packageVersions(blob));
-      const receipt = activeCampaign
-        ? await sendCampaign(upload, id => reserveDriveFile(state.db, digest, id))
-        : await deliverPackage(digest, blob);
-      if (receipt?.sha256 !== digest || receipt.file !== 'estrato-aves-' + digest + '.zip') {
-        throw new Error(receipt?.error || 'La bandeja de Drive aún no respondió.');
-      }
-      await acknowledgeUpload(state.db, digest, receipt.file);
+      const delivered = activeCampaign && navigator.locks
+        ? await navigator.locks.request('estrato-aves:envio:' + activeBook(), () => sendQueued(upload))
+        : await sendQueued(upload);
+      sent ||= delivered;
     }
-    state.driveNotice = '';
+    state.driveNotice = pending.length && !sent ? 'Todo al día. Drive ya tiene estas revisiones.' : '';
     if (!$('mapa').hidden) updateSharedMap();
   } catch (error) {
     state.driveNotice = error?.message || 'El envío sigue pendiente.';
@@ -598,9 +630,8 @@ async function runExport(kind) {
       let {route, selected} = exportSelection(records, kind === 'drive');
       if (kind === 'drive') {
         const history = await readOutbox(state.db);
-        for (const receipt of history.filter(row => !row.versions)) {
-          if (!receipt.blob && !activeCampaign) continue;
-          receipt.versions = await packageVersions(receipt.blob || await historicalPackage(receipt));
+        for (const receipt of history.filter(row => !row.versions && row.blob)) {
+          receipt.versions = await packageVersions(receipt.blob);
           await indexReceipt(state.db, receipt.digest, receipt.versions);
         }
         selected = unsentRecords(selected, history);
@@ -612,8 +643,7 @@ async function runExport(kind) {
       }
       const blob = await makeGpsPackage(selected.sort((a, b) => a.uid.localeCompare(b.uid)), route);
       if (kind === 'drive') {
-        const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
-        const digest = Array.from(checksum, byte => byte.toString(16).padStart(2, '0')).join('');
+        const digest = await packageDigest(blob);
         const queued = await enqueueUpload(state.db, {digest, blob, route, enqueuedAt: new Date().toISOString()}, selected, !activeCampaign);
         await refreshOutbox();
         showMessage(queued.deliveredAt ? 'Esta salida ya está en la bandeja de Drive.' : 'Salida guardada en la cola de Drive.');

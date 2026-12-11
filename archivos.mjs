@@ -191,25 +191,72 @@ function qgisTime(value) {
   return /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : new Date(value).toISOString();
 }
 
-// Estrato writes two uncompressed JSON members before any media.
-export async function packageVersions(blob) {
+// Packages produced by this app contain uncompressed local members, then the central directory.
+async function* storedMembers(blob) {
   let offset = 0;
-  for (const expected of ['estrato-aves.json', 'observaciones.geojson']) {
+  while (offset < blob.size) {
     const header = new DataView(await blob.slice(offset, offset + 30).arrayBuffer());
+    if (header.byteLength >= 4 && header.getUint32(0, true) === 0x02014b50) return;
     if (header.byteLength !== 30 || header.getUint32(0, true) !== 0x04034b50 || header.getUint16(8, true) !== 0) break;
     const size = header.getUint32(18, true);
     const nameLength = header.getUint16(26, true);
     const start = offset + 30;
-    if (await blob.slice(start, start + nameLength).text() !== expected || size > 48 * MIB) break;
+    const name = await blob.slice(start, start + nameLength).text();
     const data = start + nameLength + header.getUint16(28, true);
     offset = data + size;
-    if (offset > blob.size) break;
-    if (expected === 'observaciones.geojson') {
-      const {features} = JSON.parse(await blob.slice(data, offset).text());
-      return features.map(({properties}) => [properties.uid, properties.revision]);
+    if (offset > blob.size || size > 48 * MIB) break;
+    yield {name, blob: blob.slice(data, offset)};
+  }
+  throw Error('No se pudo leer el paquete de Estrato Aves.');
+}
+
+export async function packageVersions(blob) {
+  for await (const member of storedMembers(blob)) {
+    if (member.name === 'observaciones.geojson') {
+      const {features} = JSON.parse(await member.blob.text());
+      if (!Array.isArray(features) || !features.length || features.length > MAX_RECORDS) break;
+      const seen = new Set();
+      return features.map(({id, properties}) => {
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) || properties?.uid !== id ||
+            seen.has(id) || !Number.isSafeInteger(properties.revision) || properties.revision < 1) {
+          throw Error('El historial de Drive contiene una ficha con código o revisión inválidos.');
+        }
+        seen.add(id);
+        return [id, properties.revision];
+      });
     }
   }
   throw Error('No se pudo leer el historial del paquete anterior.');
+}
+
+export async function selectFromPackage(blob, uids) {
+  const files = [];
+  const wantedMedia = new Set();
+  let manifest;
+  for await (const member of storedMembers(blob)) {
+    if (member.name === 'estrato-aves.json') {
+      manifest = JSON.parse(await member.blob.text());
+    } else if (member.name === 'observaciones.geojson') {
+      const observations = JSON.parse(await member.blob.text());
+      observations.features = observations.features.filter(f => uids.has(f.properties.uid));
+      if (!manifest || observations.features.length !== uids.size) throw Error('Las fichas de la cola no coinciden con el paquete.');
+      manifest.records = observations.features.length;
+      files.push({name: 'estrato-aves.json', blob: new Blob([JSON.stringify(manifest)])},
+        {name: member.name, blob: new Blob([JSON.stringify(observations)])});
+      for (const {properties} of observations.features) {
+        for (const key of ['foto_1', 'foto_2', 'foto_3', 'audio']) {
+          if (properties[key]) wantedMedia.add(properties[key]);
+        }
+      }
+    } else if (wantedMedia.delete(member.name)) files.push(member);
+  }
+  if (files.length < 2 || wantedMedia.size) throw Error('Faltan datos en la salida pendiente.');
+  return makeZip(files);
+}
+
+export async function packageDigest(blob) {
+  const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+  return Array.from(checksum, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export function makeGpsPackage(records, route) {
