@@ -1,4 +1,4 @@
-"""The QGIS reader accepts packages built by the app, including 0.15.0 fields."""
+"""The QGIS reader accepts packages built by the app, including 0.15.0 and 0.16.0 fields."""
 
 import json
 import subprocess
@@ -17,7 +17,9 @@ import {readFile} from 'node:fs/promises';
 import {makeGpsPackage, readBackup} from './archivos.mjs';
 const records = await readBackup(new Blob([await readFile('recursos/salida-ficticia.json')]));
 records[0] = {...records[0], restricted: true, visit: 'V1', point: 'P03', observer: 'OBS2', altitude: 1843,
-  altitudeAccuracy: 9, coordSource: 'gps', gpsSamples: 6, appVersion: '0.15.0'};
+  altitudeAccuracy: 9, coordSource: 'gps', gpsSamples: 6, appVersion: '0.15.0', protocol: 'mirador', startTime: '06:10',
+  observers: 2, visibility: '3', rain: '3', wind: '1', distanceBand: 'gt100', activity: 'planeo', flightDirection: 'NE',
+  adults: 1, unknownAge: 0, sex: 'nd', breeding: 'C', marked: 'transmisor', markCode: 'Antena dorsal', siteType: 'posadero'};
 records[1] = {...records[1], archived: true};
 const blob = await makeGpsPackage(records, 'DEMO', {shared: true});
 process.stdout.write(Buffer.from(await blob.arrayBuffer()));
@@ -30,13 +32,18 @@ class PaqueteTest(unittest.TestCase):
         with ZipFile(BytesIO(data)) as package:
             rows, media = paquete.read_features(package)
             manifest = json.loads(package.read("estrato-aves.json"))
-        self.assertEqual(manifest["app"], "0.15.0")
+        self.assertEqual(manifest["app"], "0.16.0")
         props = {p["uid"]: p for _, p in rows}
         first = rows[0][1]
         self.assertEqual(first["visita"], "V1")
         self.assertTrue(first["coordenada_generalizada"])
         self.assertEqual(rows[0][0][1], round(rows[0][0][1], 2))
         self.assertTrue(any(p["archivada"] for p in props.values()))
+        self.assertEqual(first["protocolo"], "mirador")
+        self.assertEqual(first["direccion_vuelo"], "NE")
+        self.assertEqual(first["adultos"], 1)
+        self.assertEqual(rows[2][1]["protocolo"], "")
+        self.assertIsNone(rows[2][1]["adultos"])
         self.assertTrue(all(name.split("/")[1].split("_")[0].split(".")[0] in props for name in media))
 
     def test_rechaza_origen_desconocido(self):
@@ -48,6 +55,19 @@ class PaqueteTest(unittest.TestCase):
                 content = source.read(item)
                 if item.filename == "observaciones.geojson":
                     content = content.replace(b'"origen_coordenadas":"gps"', b'"origen_coordenadas":"satelite"')
+                target.writestr(item, content)
+        with ZipFile(altered) as package, self.assertRaises(ValueError):
+            paquete.read_features(package)
+
+    def test_rechaza_codigo_de_protocolo_desconocido(self):
+        data = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], cwd=ROOT, capture_output=True, check=True).stdout
+        source = ZipFile(BytesIO(data))
+        altered = BytesIO()
+        with ZipFile(altered, "w") as target:
+            for item in source.infolist():
+                content = source.read(item)
+                if item.filename == "observaciones.geojson":
+                    content = content.replace(b'"protocolo":"mirador"', b'"protocolo":"helicoptero"')
                 target.writestr(item, content)
         with ZipFile(altered) as package, self.assertRaises(ValueError):
             paquete.read_features(package)

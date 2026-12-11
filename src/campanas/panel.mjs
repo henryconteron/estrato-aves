@@ -32,6 +32,7 @@ export function enableLegacyBook() {
 
 function choose(mode) {
   $('campaign-connection').hidden = false;
+  if (mode !== 'manage') $('campaign-other').open = true;
   $('create-form').hidden = mode !== 'create';
   $('join-form').hidden = mode !== 'join';
   $('choose-create').setAttribute('aria-pressed', String(mode === 'create'));
@@ -100,6 +101,18 @@ export function readCampaignLink() {
 
 function paint() {
   $('current-campaign').textContent = campaignName || localName;
+  const open = Boolean(activeCampaign || legacyOpen);
+  $('campaign-current').hidden = !open;
+  $('campaigns-lead').hidden = open;
+  $('campaigns-title').textContent = open ? 'Campañas' : 'Campañas de campo';
+  $('campaign-other').classList.toggle('first-use', !open);
+  if (open) {
+    $('campaign-current-name').textContent = campaignName || localName;
+    $('campaign-current-detail').textContent = !activeCampaign
+      ? 'Cuaderno de este dispositivo, sin carpeta de campaña.'
+      : (activeCampaign.owner ? 'Coordinas esta campaña: las salidas llegan a tu Drive.' : 'Participas con una invitación.') +
+        (connection?.ready ? ' Cuenta conectada: ' + connection.email + '.' : ' Conecta Google para enviar las fichas.');
+  }
   $('campaign-open').disabled = working;
   $('campaign-reset').disabled = working;
   $('scan-invite').disabled = working;
@@ -114,6 +127,10 @@ function paint() {
   $('campaign-drive-link').hidden = !activeCampaign;
   if (activeCampaign) $('campaign-drive-link').href = 'https://drive.google.com/drive/folders/' + activeCampaign.id;
   $('campaign-account').textContent = connection?.ready ? 'Cuenta conectada · ' + connection.email : '';
+}
+
+export function campaignConnected() {
+  return Boolean(activeCampaign && connection?.ready && connection.account === activeCampaign.account);
 }
 
 async function loadConfig() {
@@ -249,6 +266,8 @@ export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, erase
     openPanel('campanas');
     choose('manage');
   });
+  $('campaign-continue').addEventListener('click', () => openPanel('registro'));
+  if (activeCampaign || legacyOpen) $('campaign-other').open = false;
   $('choose-create').addEventListener('click', () => choose('create'));
   $('choose-join').addEventListener('click', () => choose('join'));
   renderList();

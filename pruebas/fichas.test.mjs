@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {APP_VERSION, isSensitiveName, sentVersions, validateRecord} from '../cuaderno.mjs';
+import {APP_VERSION, deliveryStates, isSensitiveName, sensitiveReason, sentVersions, validateRecord} from '../cuaderno.mjs';
 import {GENERALIZED_DECIMALS, makeGpsPackage, readBackup, sharedView} from '../archivos.mjs';
 import {averageFixes} from '../gps.mjs';
 
@@ -72,4 +72,35 @@ test('el historial de envíos guarda la revisión más alta de cada ficha', () =
   const versions = sentVersions([{versions: [['a', 1], ['b', 2]]}, {versions: [['a', 3]]}, {}]);
   assert.equal(versions.get('a'), 3);
   assert.equal(versions.get('b'), 2);
+});
+
+test('la ficha 0.16.0 acepta datos de la salida y de la detección y rechaza códigos desconocidos', async () => {
+  const [record] = await fixture();
+  const full = {...record, count: 3, protocol: 'punto', startTime: '06:05', distanceKm: 1.2, observers: 2, complete: 'si',
+    visibility: '3', rain: '2', fog: '3', clouds: '1', wind: '0', noise: '1', distanceBand: 'd25_50', countWindow: 'm0_3',
+    activity: 'planeo', flightDirection: 'SO', flightHeight: 'sobre_dosel', adults: 2, juveniles: 1, sex: 'nd',
+    breeding: 'CF', marked: 'marca_alar', markCode: 'Amarilla 23', siteType: 'posadero'};
+  validateRecord(full);
+  for (const change of [{protocol: 'helicoptero'}, {rain: '4'}, {startTime: '25:00'}, {observers: 0}, {distanceBand: '10m'},
+    {flightDirection: 'NNE'}, {breeding: 'XX'}, {adults: -1}, {markCode: 'x'.repeat(41)}, {adults: 3, juveniles: 1}]) {
+    assert.throws(() => validateRecord({...full, ...change}), undefined, JSON.stringify(change));
+  }
+});
+
+test('la reserva automática sigue la sección 21 de las bases de FCAE', () => {
+  assert.match(sensitiveReason({name: 'Cóndor andino'}), /especie/);
+  assert.match(sensitiveReason({siteType: 'dormidero'}), /dormidero/);
+  assert.match(sensitiveReason({breeding: 'ON'}), /nido/);
+  assert.match(sensitiveReason({marked: 'transmisor'}), /marca|transmisor/);
+  assert.match(sensitiveReason({threat: 'envenenamiento'}), /conflicto/);
+  assert.equal(sensitiveReason({name: 'Tangara', breeding: 'S', marked: 'no', siteType: 'comedero', threat: 'tala'}), '');
+});
+
+test('el estado de envío distingue fichas enviadas, en cola y sin enviar', () => {
+  const records = [{uid: 'a', revision: 2}, {uid: 'b', revision: 1}, {uid: 'c', revision: 3}];
+  const outbox = [{versions: [['a', 2]]}, {blob: new Blob(['x']), versions: [['b', 1], ['c', 2]]}];
+  const states = deliveryStates(records, outbox);
+  assert.equal(states.get('a'), 'enviada');
+  assert.equal(states.get('b'), 'en_cola');
+  assert.equal(states.get('c'), 'pendiente');
 });

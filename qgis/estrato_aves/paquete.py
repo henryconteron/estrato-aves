@@ -22,6 +22,67 @@ IDENTIFICATION_FIELDS = {
     "fundamento": ("Fundamento de revisión", 1000),
 }
 
+# Optional protocol fields added in Estrato Aves 0.16.0: coded values with their labels for QGIS.
+CODED_FIELDS = {
+    "protocolo": ("Protocolo", {"punto": "Conteo en punto fijo", "recorrido": "Recorrido o transecto",
+                                "mirador": "Vigilancia desde mirador o dormidero", "incidental": "Registro ocasional"}),
+    "lista_completa": ("Lista completa", {"si": "Sí", "no": "No"}),
+    "visibilidad": ("Visibilidad", {"3": "Excelente", "2": "Media", "1": "Mala"}),
+    "lluvia": ("Lluvia", {"3": "Sin lluvia", "2": "Llovizna o moderada", "1": "Fuerte"}),
+    "neblina": ("Neblina", {"3": "Sin neblina", "2": "Moderada", "1": "Densa"}),
+    "nubosidad": ("Nubosidad", {"3": "Despejado (0 %)", "2": "Parcial (cerca de 50 %)", "1": "Cubierto (100 %)"}),
+    "viento": ("Viento", {"0": "Calma", "1": "Leve", "2": "Moderado", "3": "Fuerte"}),
+    "ruido": ("Ruido", {"0": "Bajo", "1": "Medio", "2": "Alto"}),
+    "distancia_ave": ("Distancia al ave", {"lt25": "Menos de 25 m", "d25_50": "25 a 50 m", "d50_100": "50 a 100 m",
+                                           "gt100": "Más de 100 m", "sobrevuelo": "Sobrevuelo"}),
+    "minuto_conteo": ("Minuto del conteo", {"m0_3": "0 a 3", "m3_5": "3 a 5", "m5_10": "5 a 10", "m10": "Después de 10"}),
+    "actividad": ("Actividad", {"posada": "Posada", "planeo": "Planeando o en térmica", "vuelo": "Vuelo activo",
+                                "caza": "Cazando o buscando alimento", "alimentacion": "Comiendo",
+                                "vocalizando": "Cantando o llamando", "interaccion": "Interacción con otras aves"}),
+    "direccion_vuelo": ("Dirección de vuelo", {d: d for d in ("N", "NE", "E", "SE", "S", "SO", "O", "NO")}),
+    "altura_vuelo": ("Altura de vuelo", {"bajo_dosel": "Bajo el dosel", "dosel": "A la altura del dosel",
+                                         "sobre_dosel": "Sobre el dosel, menos de 100 m", "alto": "Más de 100 m"}),
+    "sexo": ("Sexo", {"macho": "Macho", "hembra": "Hembra", "ambos": "Machos y hembras", "nd": "No determinado"}),
+    "reproduccion": ("Código de reproducción (eBird)", {code: code for code in (
+        "F", "H", "S", "S7", "M", "P", "T", "C", "N", "A", "B", "PE", "CN", "NB", "DD", "UN", "ON", "CF", "FY", "FS",
+        "FL", "NE", "NY")}),
+    "marca": ("Marca o transmisor", {"no": "Sin marca visible", "marca_alar": "Marca alar", "transmisor": "Transmisor GPS",
+                                      "anillo": "Anillo", "otra": "Otra marca"}),
+    "tipo_sitio": ("Tipo de sitio", {"nido": "Nido", "dormidero": "Dormidero", "posadero": "Posadero habitual",
+                                     "comedero": "Comedero o carroña", "mirador": "Mirador"}),
+    "amenaza": ("Amenaza o evidencia", {"tala": "Tala o pérdida de bosque", "quema": "Quema o incendio",
+                                        "caceria": "Cacería", "persecucion": "Ave herida, capturada o muerta por personas",
+                                        "envenenamiento": "Cebo o animal envenenado",
+                                        "conflicto": "Reporte de ataque a animales domésticos",
+                                        "tendido": "Tendido eléctrico o choque", "perros": "Perros sueltos",
+                                        "mineria": "Minería", "vias": "Vía o maquinaria", "otra": "Otra amenaza"}),
+}
+AGE_FIELDS = {"adultos": "Adultos", "subadultos": "Subadultos o inmaduros", "juveniles": "Juveniles",
+              "edad_nd": "Edad no determinada"}
+
+
+def _validate_protocol(props, uid):
+    for key, (label, values) in CODED_FIELDS.items():
+        value = props.get(key, "")
+        if not isinstance(value, str) or (value and value not in values):
+            raise ValueError(f"El campo «{label}» de la ficha {uid} es inválido.")
+    start = props.get("hora_inicio", "")
+    if not isinstance(start, str) or (start and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", start)):
+        raise ValueError(f"La hora de inicio de la ficha {uid} es inválida.")
+    code = props.get("codigo_marca", "")
+    if not isinstance(code, str) or len(code) > 40:
+        raise ValueError(f"El código de marca de la ficha {uid} es inválido.")
+    ages = 0
+    for key, low, high, integer in (("distancia_km", 0, 500, False), ("observadores", 1, 100, True),
+                                    *((name, 0, 99999, True) for name in AGE_FIELDS)):
+        value = props.get(key)
+        if value is not None and not _number(value, low, high, integer):
+            raise ValueError(f"El atributo {key} de la ficha {uid} es inválido.")
+        if key in AGE_FIELDS and value:
+            ages += value
+    if ages and props.get("cantidad") is not None and ages > props["cantidad"]:
+        raise ValueError(f"La suma por edades supera el número de aves en la ficha {uid}.")
+
 
 def _validate_json(package, name, limit):
     try:
@@ -110,6 +171,8 @@ def read_features(package):
             value = props.get(key)
             if value is not None and not _number(value, low, high, integer):
                 raise ValueError(f"El atributo {key} de la ficha {uid} es inválido.")
+
+        _validate_protocol(props, uid)
 
         if props["tipo"] == "ave":
             if (props["certeza"] not in ("por_revisar", "probable", "segura", "confirmada")

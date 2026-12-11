@@ -1,4 +1,4 @@
-import {CERTAINTIES, ID_FIELDS, REVIEWS, observationTitle as displayName} from './cuaderno.mjs';
+import {CERTAINTIES, ID_FIELDS, REVIEWS, observationTitle as displayName, PROTOCOLS, CONDITIONS, DETAIL_FIELDS, AGE_FIELDS} from './cuaderno.mjs';
 
 const $ = id => document.getElementById(id);
 const WORLD_BOUNDS = [{lat: -90, lon: -180}, {lat: 90, lon: 180}];
@@ -26,6 +26,7 @@ export function mountMap({sumaco = false} = {}) {
   let records = [];
   let shown = [];
   let fitted = false;
+  let here = null;
   let drag;
   let frame = 0;
   const urls = [];
@@ -119,6 +120,15 @@ export function mountMap({sumaco = false} = {}) {
       marker.addEventListener('click', () => showDetail(record));
       fragment.append(marker);
     }
+    if (here) {
+      const [x, y] = project(here.lon, here.lat, width, height);
+      const radius = here.accuracy * view.scale / 111320;
+      ctx.fillStyle = '#2f6fb02a';
+      ctx.strokeStyle = '#2f6fb0';
+      ctx.beginPath(); ctx.arc(x, y, Math.max(6, radius), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#2f6fb0'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+    }
     markers.replaceChildren(fragment);
     const km = 100 * 111.32 / view.scale;
     $('map-scale').textContent = km < 1 ? Math.round(km * 1000) + ' m' : km.toLocaleString('es-EC', {maximumFractionDigits: 1}) + ' km';
@@ -180,7 +190,16 @@ export function mountMap({sumaco = false} = {}) {
       ...Object.entries(ID_FIELDS).map(([key, [label]]) => [label, key === 'revision_id' && record.kind === 'ave'
         ? REVIEWS[record.revision_id] || 'Sin revisión registrada' : record[key]]),
       ['Referencia', record.identification], ['Cantidad', record.count],
-      ['Tiempo en el punto', record.minutes == null ? null : record.minutes + ' min'],
+      ['Por edad', Object.entries(AGE_FIELDS).filter(([key]) => record[key]).map(([key, label]) => label + ' ' + record[key]).join(', ')],
+      ...Object.entries(DETAIL_FIELDS).map(([key, [label, values]]) => [label,
+        record[key] && (key === 'breeding' ? record[key] + ' · ' + (values[record[key]]?.[1] ?? '') : values[record[key]] ?? record[key])]),
+      ['Código de marca', record.markCode],
+      ['Protocolo', PROTOCOLS[record.protocol]], ['Inicio', record.startTime],
+      ['Distancia recorrida', record.distanceKm == null ? null : record.distanceKm + ' km'],
+      ['Observadores', record.observers], ['Lista completa', {si: 'Sí', no: 'No'}[record.complete]],
+      ['Condiciones', Object.entries(CONDITIONS).filter(([key]) => record[key] !== undefined)
+        .map(([key, [label, values]]) => label + ': ' + String(values[record[key]] ?? record[key]).toLowerCase()).join('; ')],
+      ['Duración', record.minutes == null ? null : record.minutes + ' min'],
       ['Coordenadas', record.lat.toFixed(5) + ', ' + record.lon.toFixed(5)],
       ['Precisión', record.accuracy == null ? null : record.accuracy + ' m'],
     ]) {
@@ -308,5 +327,11 @@ export function mountMap({sumaco = false} = {}) {
       filter(!fitted);
     },
     show() { if (!fitted) fit(); else redraw(); },
+    locate(lat, lon, accuracy) {
+      here = {lat, lon, accuracy};
+      fitted = true;
+      center(lon, lat, Math.max(view.scale, 4000));
+      redraw();
+    },
   };
 }

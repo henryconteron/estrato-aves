@@ -281,6 +281,22 @@ export function sharedView(record) {
     altitudeAccuracy: null, generalized: true};
 }
 
+// Package attribute names for the optional protocol fields added in 0.16.0. README maps them to Darwin Core.
+export const PROTOCOL_PROPERTIES = {
+  protocol: 'protocolo', startTime: 'hora_inicio', distanceKm: 'distancia_km', observers: 'observadores',
+  complete: 'lista_completa', visibility: 'visibilidad', rain: 'lluvia', fog: 'neblina', clouds: 'nubosidad',
+  wind: 'viento', noise: 'ruido', distanceBand: 'distancia_ave', countWindow: 'minuto_conteo', activity: 'actividad',
+  flightDirection: 'direccion_vuelo', flightHeight: 'altura_vuelo', adults: 'adultos', subadults: 'subadultos',
+  juveniles: 'juveniles', unknownAge: 'edad_nd', sex: 'sexo', breeding: 'reproduccion', marked: 'marca',
+  markCode: 'codigo_marca', siteType: 'tipo_sitio', threat: 'amenaza',
+};
+const NUMERIC_PROPERTIES = new Set(['distanceKm', 'observers', 'adults', 'subadults', 'juveniles', 'unknownAge']);
+
+function protocolProperties(record) {
+  return Object.fromEntries(Object.entries(PROTOCOL_PROPERTIES).map(([key, name]) =>
+    [name, record[key] ?? (NUMERIC_PROPERTIES.has(key) ? null : '')]));
+}
+
 export function makeGpsPackage(records, route, {shared = false} = {}) {
   if (shared) records = records.map(sharedView);
   if (!records.length) throw new Error('No hay fichas en esta selección.');
@@ -310,6 +326,7 @@ export function makeGpsPackage(records, route, {shared = false} = {}) {
         origen_coordenadas: record.coordSource || '', lecturas_gps: record.gpsSamples ?? null,
         reservado: record.restricted, coordenada_generalizada: Boolean(record.generalized), archivada: Boolean(record.archived),
         version_app: record.appVersion || '', notas: record.notes,
+        ...protocolProperties(record),
         foto_1: photos[0] || '', foto_2: photos[1] || '', foto_3: photos[2] || '', audio,
       },
     };
