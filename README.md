@@ -20,4 +20,8 @@ Para repetir el primer inicio en un celular, abre **Campañas → Datos de este 
 
 El código de campañas está en [src/campanas](src/campanas). El panel gestiona los controles y las invitaciones por QR. El registro de cuadernos conserva la selección local por carpeta y cuenta. El adaptador de Drive comprueba los permisos y verifica cada entrega. Las fichas y la cola de cada cuaderno se guardan en IndexedDB.
 
-Al cerrar una salida, la app prepara el paquete con las fotos y los audios de las fichas seleccionadas. Marca las ubicaciones reservadas antes de cerrar la salida. Si volviste a abrir la app, conecta la misma cuenta de Google para entregar los paquetes pendientes.
+Al sincronizar, la app compara el código y la revisión de cada ficha con los paquetes en cola y entregados de ese cuaderno. Envía las fichas nuevas o editadas con sus adjuntos. Conecta Drive la primera vez si tienes entregas de campaña de una versión anterior. Marca los sitios reservados antes de cerrar la salida. La descarga manual sigue incluyendo la selección completa.
+
+En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
+
+El complemento QGIS 0.6.0 reúne los paquetes importados en una misma carpeta de salida en una capa. Conserva la revisión más alta de cada ficha aunque importes los paquetes en otro orden. Mantén las carpetas de adjuntos junto al GeoPackage para poder abrir las fotos y grabaciones.

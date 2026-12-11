@@ -119,6 +119,24 @@ export const writeShared = (db, catalog, changed = true) => transaction(db, 'sha
 
 export const readOutbox = db => transaction(db, 'outbox', 'readonly', tx => requested(tx.objectStore('outbox').getAll()));
 
+export function unsentRecords(records, outbox) {
+  const versions = new Map();
+  for (const upload of outbox) {
+    for (const [uid, revision] of upload.versions || []) {
+      versions.set(uid, Math.max(versions.get(uid) || 0, revision));
+    }
+  }
+  return records.filter(row => row.revision > (versions.get(row.uid) || 0));
+}
+
+export function indexReceipt(db, digest, versions) {
+  return transaction(db, 'outbox', 'readwrite', async tx => {
+    const store = tx.objectStore('outbox');
+    const row = await requested(store.get(digest));
+    if (row && !row.versions) await requested(store.put({...row, versions}));
+  });
+}
+
 export function reserveDriveFile(db, digest, id) {
   return transaction(db, 'outbox', 'readwrite', async tx => {
     const outbox = tx.objectStore('outbox');
@@ -134,7 +152,14 @@ export function enqueueUpload(db, upload, selection, trackSharedMap = true) {
   return transaction(db, ['outbox', 'visibility', 'records'], 'readwrite', async tx => {
     const outbox = tx.objectStore('outbox');
     const previous = await requested(outbox.get(upload.digest));
-    if (previous) return previous;
+    const versions = selection.map(row => [row.uid, row.revision]);
+    if (previous) {
+      if (!previous.versions) outbox.put({...previous, versions});
+      return previous;
+    }
+    if (unsentRecords(selection, await requested(outbox.getAll())).length !== selection.length) {
+      throw Error('Otra pestaña ya preparó parte de la salida. Vuelve a sincronizar para incluir las fichas pendientes.');
+    }
     const visibility = tx.objectStore('visibility');
     for (const {uid, revision, restricted} of selection) {
       if ((await requested(tx.objectStore('records').get(uid)))?.revision !== revision) {
@@ -142,7 +167,7 @@ export function enqueueUpload(db, upload, selection, trackSharedMap = true) {
       }
       if (trackSharedMap && !restricted && !await requested(visibility.getKey(uid))) visibility.add({uid, pending: null});
     }
-    outbox.add(upload);
+    outbox.add({...upload, versions});
     return upload;
   });
 }

@@ -1,0 +1,127 @@
+from pathlib import Path
+from zipfile import BadZipFile
+
+from qgis.PyQt.QtCore import QEvent, QObject, QUrl
+from qgis.PyQt.QtWidgets import QAction, QApplication, QFileDialog, QMessageBox
+from qgis.PyQt import sip
+from qgis.gui import QgsAttributeForm, QgsMediaWidget
+from qgis.core import QgsProject, QgsSettings
+
+from .importador import import_package, open_layer
+from .recepcion import DriveReceiver, settings
+
+
+MENU = "&Estrato Aves"
+SETTING = "estrato_aves/carpeta"
+
+
+class FieldAudioOutput(QObject):
+    """Attach a Qt 6 audio output to the recording in an Estrato form."""
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Show and isinstance(obj, QgsAttributeForm):
+            self.prepare(obj)
+        return False
+
+    @staticmethod
+    def prepare(form):
+        if not form.layer().customProperty("estrato_aves/field_audio", False):
+            return
+        for item in form.findChildren(QObject):
+            if item.metaObject().className() != "QgsMediaWidget":
+                continue
+            player = sip.cast(item, QgsMediaWidget).mediaPlayer()
+            if hasattr(player, "setAudioOutput") and player.audioOutput() is None:
+                from qgis.PyQt.QtMultimedia import QAudioOutput
+                output = QAudioOutput(player)
+                player.setAudioOutput(output)
+                # Windows may already have tried to load the clip without an output.
+                source = player.source()
+                if not source.isEmpty():
+                    player.setSource(QUrl())
+                    player.setSource(source)
+
+
+class EstratoAvesPlugin:
+    def __init__(self, iface):
+        self.iface = iface
+        self.action = None
+        self.drive_action = None
+        self.receiver = None
+
+    def initGui(self):
+        self.field_audio = FieldAudioOutput()
+        QApplication.instance().installEventFilter(self.field_audio)
+        self.action = QAction("Importar paquete", self.iface.mainWindow())
+        self.action.triggered.connect(self.choose_package)
+        self.iface.addPluginToMenu(MENU, self.action)
+        self.drive_action = QAction("Recepción automática desde Drive", self.iface.mainWindow())
+        self.drive_action.setCheckable(True)
+        self.drive_action.setChecked(bool(settings()) and QgsSettings().value("estrato_aves/drive_enabled", True, type=bool))
+        self.drive_action.toggled.connect(self.toggle_drive)
+        self.iface.addPluginToMenu(MENU, self.drive_action)
+        QgsProject.instance().readProject.connect(self.restart_drive)
+        QgsProject.instance().cleared.connect(self.restart_drive)
+        if self.drive_action.isChecked():
+            self.restart_drive()
+
+    def unload(self):
+        QApplication.instance().removeEventFilter(self.field_audio)
+        QgsProject.instance().readProject.disconnect(self.restart_drive)
+        QgsProject.instance().cleared.disconnect(self.restart_drive)
+        if self.receiver:
+            self.receiver.stop()
+            self.receiver = None
+        if self.drive_action:
+            self.iface.removePluginMenu(MENU, self.drive_action)
+            self.drive_action.deleteLater()
+            self.drive_action = None
+        if self.action:
+            self.iface.removePluginMenu(MENU, self.action)
+            self.action.deleteLater()
+            self.action = None
+
+    def toggle_drive(self, enabled):
+        QgsSettings().setValue("estrato_aves/drive_enabled", enabled)
+        self.restart_drive()
+        if enabled and not self.receiver:
+            self.iface.messageBar().pushWarning("Estrato Aves", "Configura la bandeja de Drive de este equipo.")
+
+    def restart_drive(self, *_):
+        if self.receiver:
+            self.receiver.stop()
+            self.receiver = None
+        config = settings()
+        if self.drive_action and self.drive_action.isChecked() and config:
+            self.receiver = DriveReceiver(*config, self.show_arrival)
+            # Wait until the project has finished opening before loading incoming layers.
+            self.receiver.timer.start()
+
+    def show_arrival(self, layer, reused):
+        label = "Salida disponible" if reused else "Salida recibida de Drive"
+        self.iface.messageBar().pushSuccess("Estrato Aves", f"{label}: {layer.featureCount()} ficha(s).")
+
+    def choose_package(self):
+        window = self.iface.mainWindow()
+        filename, _ = QFileDialog.getOpenFileName(window, "Paquete de Estrato Aves", "", "Paquetes ZIP (*.zip)")
+        if not filename:
+            return
+        project = QgsProject.instance()
+        remembered = QgsSettings().value(SETTING, "", type=str)
+        if project.fileName() and Path(project.fileName()).is_file():
+            parent = Path(project.fileName()).parent / "Estrato_Aves_QGIS"
+        elif remembered and Path(remembered).is_dir():
+            parent = Path(remembered)
+        else:
+            folder = QFileDialog.getExistingDirectory(window, "Carpeta para el GeoPackage y sus adjuntos")
+            if not folder:
+                return
+            parent = Path(folder) / "Estrato_Aves_QGIS"
+        try:
+            path, reused = import_package(filename, parent)
+            layer = open_layer(path)
+        except (OSError, ValueError, BadZipFile, RuntimeError) as exc:
+            QMessageBox.warning(window, "Estrato Aves", str(exc))
+            return
+        QgsSettings().setValue(SETTING, str(parent))
+        label = "Paquete ya disponible" if reused else "Paquete importado"
+        self.iface.messageBar().pushSuccess("Estrato Aves", f"{label}: {layer.featureCount()} ficha(s).")

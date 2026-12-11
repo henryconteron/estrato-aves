@@ -168,6 +168,20 @@ export class DriveConnection {
     return ids[0];
   }
 
+  async historicalPackage(campaign, receipt) {
+    if (this.account !== campaign.account || !ID.test(receipt.driveId || '')) throw Error('Conecta la cuenta original de esta campaña.');
+    const path = 'files/' + receipt.driveId;
+    const meta = await this.data(api(path, {fields: RECEIPT}));
+    this.verify(meta, campaign.id, receipt.name, receipt.digest, Number(meta.size));
+    if (Number(meta.size) > 128 * 1024 * 1024) throw Error('El paquete anterior supera el tamaño permitido.');
+    const response = await this.request(api(path, {alt: 'media'}));
+    if (!response.ok) throw Error('Drive no pudo leer la salida anterior.');
+    const blob = await response.blob();
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    if (Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') !== receipt.digest) throw Error('La descarga del historial está incompleta.');
+    return blob;
+  }
+
   async send(campaign, upload, assignId) {
     if (this.account !== campaign.account) throw Error('Conecta la cuenta con la que abriste esta campaña.');
     await this.open(campaign.id);

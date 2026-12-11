@@ -154,6 +154,11 @@ export async function sendCampaign(upload, assignId) {
   return connection.send(activeCampaign, upload, assignId);
 }
 
+export function historicalPackage(receipt) {
+  if (!connection?.ready) throw Error('Conecta Drive en Campañas una vez para reconocer las fichas enviadas con la versión anterior.');
+  return connection.historicalPackage(activeCampaign, receipt);
+}
+
 function activateBook(key, nextPanel) {
   if (key === pilot) sessionStorage.setItem(legacyKey, '1');
   else sessionStorage.removeItem(legacyKey);

@@ -2,14 +2,14 @@ import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
-  reserveDriveFile, eraseNotebooks,
+  reserveDriveFile, eraseNotebooks, unsentRecords, indexReceipt,
 } from './cuaderno.mjs';
-import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup} from './archivos.mjs';
+import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions} from './archivos.mjs';
 import {mountMap} from './mapa.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './src/campanas/panel.mjs';
+import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns, historicalPackage} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -28,6 +28,8 @@ function showFieldDate() {
 let draftTimer;
 let retryTimer;
 let map;
+let usingMicrophone = false;
+let recorder;
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -60,6 +62,11 @@ function report(error) {
 }
 
 function openPanel(id, focus = true) {
+  if (usingMicrophone && id !== 'registro') {
+    history.replaceState(null, '', '#registro');
+    showMessage('Termina la grabación antes de cambiar de sección.');
+    return;
+  }
   if (!activeCampaign && !legacyOpen) id = 'campanas';
   const known = $(id)?.hasAttribute('data-view');
   if (!known) id = 'registro';
@@ -210,6 +217,7 @@ function renderMedia() {
   $('photo-count').textContent = state.photos.length + ' de ' + MAX_PHOTOS + ' fotos';
   $('audio-label').textContent = state.audio ? 'Cambiar audio' : 'Adjuntar audio';
   $('audio').disabled = $('audio-file').disabled = state.busy;
+  $('record-audio').disabled = state.busy && recorder?.state !== 'recording';
   $('camera').disabled = $('photos').disabled = state.busy || state.photos.length >= MAX_PHOTOS;
 }
 
@@ -502,7 +510,11 @@ function exportSelection(records, forDrive = false) {
 
 function renderExport() {
   const {selected, omitted} = exportSelection(state.records);
-  $('export-count').textContent = selected.length + ' ficha(s) en el paquete.' +
+  const forDrive = exportSelection(state.records, true).selected;
+  const missingHistory = state.outbox.some(row => !row.versions && (row.blob || activeCampaign));
+  $('export-count').textContent = selected.length + ' ficha(s) en la descarga.' +
+    (missingHistory ? ' Se comprobará el historial al sincronizar.' :
+      ' Para sincronizar: ' + unsentRecords(forDrive, state.outbox).length + '.') +
     (omitted ? ' ' + omitted + ' reservada(s) fuera del paquete.' : '');
   $('export-zip').disabled = $('queue-drive').disabled = state.busy || !selected.length;
   if (activeCampaign && !exportSelection(state.records, true).selected.length) $('queue-drive').disabled = true;
@@ -510,6 +522,7 @@ function renderExport() {
 
 async function refreshOutbox() {
   [state.outbox, state.withdrawals] = await Promise.all([readOutbox(state.db), readWithdrawals(state.db)]);
+  renderExport();
   renderDrive();
 }
 
@@ -552,6 +565,7 @@ async function drainOutbox() {
     }
     for (const upload of pending) {
       const {digest, blob} = upload;
+      if (!upload.versions) await indexReceipt(state.db, digest, await packageVersions(blob));
       const receipt = activeCampaign
         ? await sendCampaign(upload, id => reserveDriveFile(state.db, digest, id))
         : await deliverPackage(digest, blob);
@@ -581,7 +595,21 @@ async function runExport(kind) {
   try {
     const records = await readRecords(state.db);
     if (kind === 'zip' || kind === 'drive') {
-      const {route, selected} = exportSelection(records, kind === 'drive');
+      let {route, selected} = exportSelection(records, kind === 'drive');
+      if (kind === 'drive') {
+        const history = await readOutbox(state.db);
+        for (const receipt of history.filter(row => !row.versions)) {
+          if (!receipt.blob && !activeCampaign) continue;
+          receipt.versions = await packageVersions(receipt.blob || await historicalPackage(receipt));
+          await indexReceipt(state.db, receipt.digest, receipt.versions);
+        }
+        selected = unsentRecords(selected, history);
+        if (!selected.length) {
+          showMessage('Todo al día. Las fichas de esta selección ya están en cola o entregadas.');
+          drainOutbox();
+          return;
+        }
+      }
       const blob = await makeGpsPackage(selected.sort((a, b) => a.uid.localeCompare(b.uid)), route);
       if (kind === 'drive') {
         const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
@@ -778,6 +806,73 @@ form.addEventListener('input', event => {
 });
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
+async function keepAudio(file) {
+  state.audio = readAudio(file);
+  state.dirty = true;
+  renderMedia();
+  await storeDraft();
+  $('audio-status').textContent = 'Audio adjunto. Puedes escucharlo antes de guardar la ficha.';
+}
+
+$('record-audio').addEventListener('click', async () => {
+  if (recorder?.state === 'recording') {
+    recorder.stop();
+    $('record-audio').disabled = true;
+    return;
+  }
+  if (state.busy || !state.db) return;
+  const notice = $('audio-status');
+  const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => globalThis.MediaRecorder?.isTypeSupported(t));
+  if (!mime || !navigator.mediaDevices?.getUserMedia) {
+    notice.textContent = 'Este navegador no ofrece grabación directa. Puedes adjuntar una grabación desde Archivos.';
+    return;
+  }
+  let stream;
+  let timer;
+  const stopOnExit = () => {
+    if (recorder?.state === 'recording') recorder.stop();
+    stream?.getTracks().forEach(track => track.stop());
+  };
+  try {
+    usingMicrophone = true;
+    setBusy(true);
+    notice.textContent = 'Esperando al micrófono…';
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    recorder = new MediaRecorder(stream, {mimeType: mime, audioBitsPerSecond: 96000});
+    const chunks = [];
+    let size = 0;
+    const finished = new Promise((resolve, reject) => {
+      recorder.ondataavailable = ({data}) => {
+        chunks.push(data);
+        size += data.size;
+        if (size >= 14 * 1024 * 1024 && recorder?.state === 'recording') recorder.stop();
+      };
+      recorder.onerror = () => reject(Error('Se interrumpió la grabación. Comprueba que el micrófono esté disponible.'));
+      recorder.onstop = resolve;
+      recorder.start(1000);
+    });
+    window.addEventListener('pagehide', stopOnExit);
+    $('record-audio').textContent = 'Detener y adjuntar';
+    $('record-audio').disabled = false;
+    notice.textContent = 'Grabando en este dispositivo…';
+    timer = setTimeout(stopOnExit, 10 * 60 * 1000);
+    await finished;
+    await keepAudio(new File(chunks, 'grabacion', {type: mime.split(';')[0]}));
+  } catch (error) {
+    notice.textContent = error.name === 'NotAllowedError'
+      ? 'El navegador o el sistema denegó el micrófono para este sitio. También puedes adjuntar un archivo.'
+      : error.name === 'NotFoundError' ? 'El navegador no encontró un micrófono disponible.' : error.message;
+  } finally {
+    clearTimeout(timer);
+    window.removeEventListener('pagehide', stopOnExit);
+    stopOnExit();
+    recorder = null;
+    usingMicrophone = false;
+    $('record-audio').textContent = 'Grabar con el micrófono';
+    setBusy(false);
+  }
+});
+
 async function attachAudio(event) {
   const file = event.target.files[0];
   event.target.value = '';
@@ -785,11 +880,7 @@ async function attachAudio(event) {
   const notice = $('audio-status');
   notice.textContent = '';
   try {
-    state.audio = readAudio(file);
-    state.dirty = true;
-    renderMedia();
-    await storeDraft();
-    notice.textContent = 'Audio adjunto. Puedes escucharlo antes de guardar la ficha.';
+    await keepAudio(file);
   } catch (error) { notice.textContent = error.message; }
 }
 for (const id of ['audio', 'audio-file']) $(id).addEventListener('change', attachAudio);
@@ -852,7 +943,7 @@ async function openNotebook() {
     $('map-refresh').hidden = true;
     $('restricted-help').textContent = 'Marca los sitios delicados antes de cerrar la salida para excluirlos del envío a Drive. Los paquetes ya cerrados conservan la selección original.';
     $('map-source').parentElement.hidden = true;
-    $('drive-help').textContent = 'Drive recibe el recorrido completo, incluidas las fichas que ya enviaste. Si eliges todos los recorridos, se incluyen todas las fichas activas de este cuaderno salvo las reservadas.';
+    $('drive-help').textContent = 'Sincronizar envía las fichas nuevas o editadas de los recorridos seleccionados. Las ubicaciones reservadas quedan fuera. La descarga manual incluye la selección completa.';
   }
   await start();
 }

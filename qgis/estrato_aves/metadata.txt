@@ -1,0 +1,11 @@
+[general]
+name=Estrato Aves
+description=Recibe fichas de campo de Estrato Aves desde Drive para escritorio o desde un ZIP local.
+about=Importa cada salida como GeoPackage en EPSG:4326 y vincula sus fotos y audios. Puede vigilar la bandeja privada de Drive de este equipo.
+version=0.6.0
+qgisMinimumVersion=3.34
+qgisMaximumVersion=4.4.99
+author=Henry Patricio Conteron Moreta
+email=conteron86@gmail.com
+category=Vector
+experimental=True

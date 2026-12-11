@@ -191,6 +191,27 @@ function qgisTime(value) {
   return /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : new Date(value).toISOString();
 }
 
+// Estrato writes two uncompressed JSON members before any media.
+export async function packageVersions(blob) {
+  let offset = 0;
+  for (const expected of ['estrato-aves.json', 'observaciones.geojson']) {
+    const header = new DataView(await blob.slice(offset, offset + 30).arrayBuffer());
+    if (header.byteLength !== 30 || header.getUint32(0, true) !== 0x04034b50 || header.getUint16(8, true) !== 0) break;
+    const size = header.getUint32(18, true);
+    const nameLength = header.getUint16(26, true);
+    const start = offset + 30;
+    if (await blob.slice(start, start + nameLength).text() !== expected || size > 48 * MIB) break;
+    const data = start + nameLength + header.getUint16(28, true);
+    offset = data + size;
+    if (offset > blob.size) break;
+    if (expected === 'observaciones.geojson') {
+      const {features} = JSON.parse(await blob.slice(data, offset).text());
+      return features.map(({properties}) => [properties.uid, properties.revision]);
+    }
+  }
+  throw Error('No se pudo leer el historial del paquete anterior.');
+}
+
 export function makeGpsPackage(records, route) {
   if (!records.length) throw new Error('No hay fichas en esta selección.');
   if (records.length > MAX_RECORDS) throw new Error('El paquete supera 4.000 fichas. Exporta un recorrido por vez.');
