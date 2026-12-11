@@ -152,6 +152,7 @@ function applyDraft(draft, route = '', team = '') {
   }
   state.photos = draft?.photos || [];
   state.audio = draft?.audio || null;
+  $('audio-file').closest('details').open = false;
   $('audio-status').textContent = '';
   state.editing = draft?.editing || null;
   $('comparison').open = false;
@@ -208,7 +209,7 @@ function renderMedia() {
   }
   $('photo-count').textContent = state.photos.length + ' de ' + MAX_PHOTOS + ' fotos';
   $('audio-label').textContent = state.audio ? 'Cambiar audio' : 'Adjuntar audio';
-  $('audio').disabled = state.busy;
+  $('audio').disabled = $('audio-file').disabled = state.busy;
   $('camera').disabled = $('photos').disabled = state.busy || state.photos.length >= MAX_PHOTOS;
 }
 
@@ -777,7 +778,7 @@ form.addEventListener('input', event => {
 });
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
-$('audio').addEventListener('change', async event => {
+async function attachAudio(event) {
   const file = event.target.files[0];
   event.target.value = '';
   if (!file || state.busy) return;
@@ -790,7 +791,8 @@ $('audio').addEventListener('change', async event => {
     await storeDraft();
     notice.textContent = 'Audio adjunto. Puedes escucharlo antes de guardar la ficha.';
   } catch (error) { notice.textContent = error.message; }
-});
+}
+for (const id of ['audio', 'audio-file']) $(id).addEventListener('change', attachAudio);
 $('cancel-edit').addEventListener('click', () => {
   if (state.dirty && !window.confirm('¿Salir y descartar los cambios del borrador?')) return;
   applyDraft(null, $('route').value, $('team').value);
@@ -850,7 +852,7 @@ async function openNotebook() {
     $('map-refresh').hidden = true;
     $('restricted-help').textContent = 'Marca los sitios delicados antes de cerrar la salida para excluirlos del envío a Drive. Los paquetes ya cerrados conservan la selección original.';
     $('map-source').parentElement.hidden = true;
-    $('drive-help').textContent = 'Las salidas van a la carpeta de la campaña activa. Las fichas reservadas solo se incluyen en la descarga local si marcas esa opción.';
+    $('drive-help').textContent = 'Drive recibe el recorrido completo, incluidas las fichas que ya enviaste. Si eliges todos los recorridos, se incluyen todas las fichas activas de este cuaderno salvo las reservadas.';
   }
   await start();
 }

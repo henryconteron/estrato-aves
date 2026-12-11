@@ -174,8 +174,14 @@
           </section>
           <section class="card">
             <div class="section-row"><h2 id="evidencia-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">attach_file</span>Evidencia</h2><span id="photo-count" class="hint">0 de 3 fotos</span></div>
-            <label class="btn subtle file-button audio-picker"><span id="audio-label">Adjuntar audio</span><input id="audio" type="file" aria-describedby="audio-help audio-status"></label>
+            <label for="audio" id="audio-label">Adjuntar audio</label>
+            <input class="audio-picker" id="audio" type="file" accept="audio/*" aria-describedby="audio-help audio-status">
             <p id="audio-help" class="hint">Elige una grabación guardada en el celular. MP3, WAV, M4A, OGG, Opus, WebM o AAC, hasta 15 MB.</p>
+            <details class="audio-fallback">
+              <summary>Buscar desde Archivos</summary>
+              <label for="audio-file">Elegir una grabación entre todos los archivos</label>
+              <input class="audio-picker" id="audio-file" type="file" aria-describedby="audio-help audio-status">
+            </details>
             <p id="audio-status" class="hint" role="status"></p>
             <div class="actions">
               <label class="btn subtle file-button">Tomar foto<input id="camera" type="file" accept="image/*" capture="environment"></label>
