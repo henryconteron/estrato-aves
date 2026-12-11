@@ -1,4 +1,22 @@
 const DB_NAME = 'estrato-aves';
+
+export async function eraseNotebooks(bookKeys, onBlocked) {
+  const prefix = DB_NAME + ':campana:';
+  const names = new Set([DB_NAME, ...bookKeys.map(key => prefix + key)]);
+  if (indexedDB.databases) {
+    for (const {name} of await indexedDB.databases()) {
+      if (name?.startsWith(prefix) && /^[\w-]{10,150}:[\w-]{10,150}$/.test(name.slice(prefix.length))) names.add(name);
+    }
+  }
+  for (const name of names) {
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onblocked = onBlocked;
+      request.onerror = () => reject(request.error);
+      request.onsuccess = resolve;
+    });
+  }
+}
 export const MIB = 1024 ** 2;
 export const MAX_PHOTOS = 3;
 export const MAX_AUDIO = 15 * MIB;

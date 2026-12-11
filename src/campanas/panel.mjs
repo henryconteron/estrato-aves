@@ -14,6 +14,8 @@ let config;
 let connection;
 let loading = false;
 let working = false;
+let invitationImage;
+const resetSignal = registry.key + ':reinicio';
 
 export function activeBook() { return activeCampaign && bookKey(activeCampaign); }
 
@@ -99,6 +101,7 @@ export function readCampaignLink() {
 function paint() {
   $('current-campaign').textContent = campaignName || localName;
   $('campaign-open').disabled = working;
+  $('campaign-reset').disabled = working;
   $('scan-invite').disabled = working;
   $('choose-create').disabled = $('choose-join').disabled = working;
   $('campaign-connect').disabled = working || !config || !navigator.onLine;
@@ -106,6 +109,7 @@ function paint() {
   $('campaign-create').disabled = working || !connection?.ready || !navigator.onLine;
   $('campaign-join').disabled = $('campaign-create').disabled;
   $('campaign-invite').hidden = !(activeCampaign?.owner && connection?.ready && connection.account === activeCampaign.account);
+  if ($('campaign-invite').hidden) $('campaign-invitation').hidden = true;
   $('campaign-invite').querySelector('button').disabled = working || !navigator.onLine;
   $('campaign-drive-link').hidden = !activeCampaign;
   if (activeCampaign) $('campaign-drive-link').href = 'https://drive.google.com/drive/folders/' + activeCampaign.id;
@@ -158,7 +162,7 @@ function activateBook(key, nextPanel) {
   location.reload();
 }
 
-async function renderInvitation(url) {
+async function renderInvitation(url, email) {
   const {default: qrcode} = await import('../../recursos/qrcode-generator.mjs');
   const code = qrcode(0, 'M');
   code.addData(url, 'Byte');
@@ -177,10 +181,59 @@ async function renderInvitation(url) {
     }
   }
   $('campaign-qr-link').value = url;
+  const message = 'Te invito a la campaña «' + campaignName + '» en Estrato Aves. Abre este enlace con la cuenta de Google invitada para unirte:\n' + url;
+  $('invitation-recipient').textContent = 'Drive dio acceso a ' + email + '. Envíale la invitación.';
+  $('invite-email').href = 'mailto:' + encodeURIComponent(email).replace('%40', '@') + '?subject=' +
+    encodeURIComponent('Invitación a ' + campaignName + ' en Estrato Aves') + '&body=' + encodeURIComponent(message);
+  $('invite-whatsapp').href = 'https://wa.me/?text=' + encodeURIComponent(message);
+  $('invite-download').href = canvas.toDataURL('image/png');
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  invitationImage = blob && new File([blob], 'estrato-aves-invitacion.png', {type: 'image/png'});
+  $('invite-share-qr').hidden = !(invitationImage && navigator.canShare?.({files: [invitationImage]}));
   $('campaign-invitation').hidden = false;
 }
 
-export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook}) {
+function restart() {
+  sessionStorage.removeItem(pendingInvite);
+  sessionStorage.removeItem(legacyKey);
+  history.replaceState(null, '', base.pathname);
+  location.reload();
+}
+
+export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, eraseLocal}) {
+  $('campaign-reset').addEventListener('click', async () => {
+    if (working || !confirm('¿Borrar todos los datos de Estrato Aves de este dispositivo? Las fichas, fotos, audios y salidas que aún no enviaste se perderán. Esta acción es irreversible.')) return;
+    toggleBusy(true);
+    const notice = $('reset-status');
+    notice.textContent = 'Borrando los datos locales…';
+    const erase = async () => {
+      await eraseLocal(registry.list().map(bookKey), () => {
+        notice.textContent = 'Cierra las demás ventanas de Estrato Aves en este dispositivo para terminar.';
+      });
+      registry.activate(null);
+      localStorage.removeItem(registry.key);
+      const sessionKey = 'estrato-aves:sesion:' + base.pathname;
+      localStorage.removeItem(sessionKey);
+      localStorage.removeItem(sessionKey + ':alta');
+      localStorage.setItem(resetSignal, '1');
+      localStorage.removeItem(resetSignal);
+    };
+    try {
+      if (navigator.locks) await navigator.locks.request(registry.key, erase);
+      else await erase();
+      restart();
+    } catch (error) {
+      notice.textContent = 'No se completó el reinicio. ' + error.message;
+      toggleBusy(false);
+    }
+  });
+  $('invite-share-qr').addEventListener('click', async () => {
+    try {
+      await navigator.share({files: [invitationImage]});
+    } catch (error) {
+      if (error.name !== 'AbortError') status('Puedes guardar la imagen QR y adjuntarla en tu mensaje.');
+    }
+  });
   $('scan-invite').addEventListener('change', scanInvitation);
   $('campaigns-jump').addEventListener('click', () => {
     openPanel('campanas');
@@ -197,6 +250,7 @@ export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook}) {
   } else if (activeCampaign && location.hash === '#campanas' && $('campaign-connection').hidden) choose('manage');
   window.addEventListener('storage', event => {
     if (event.key === registry.key) renderList();
+    if (event.key === resetSignal && event.newValue) restart();
   });
   window.addEventListener('online', () => { paint(); if (!$('campanas').hidden && !$('campaign-connection').hidden) campaignPanelOpened(); });
   window.addEventListener('offline', () => { paint(); if (!$('campanas').hidden) campaignPanelOpened(); });
@@ -268,10 +322,12 @@ export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook}) {
     if (working || !navigator.onLine || !connection?.ready) return;
     try {
       toggleBusy(true);
-      await connection.invite(activeCampaign, $('campaign-email').value.trim());
+      $('campaign-invitation').hidden = true;
+      const email = $('campaign-email').value.trim();
+      await connection.invite(activeCampaign, email);
       const url = new URL(base);
       url.hash = 'campana=' + activeCampaign.id;
-      await renderInvitation(url.href);
+      await renderInvitation(url.href, email);
       status('Drive dio acceso al correo indicado. Comparte el QR o el enlace con esa persona.');
       $('campaign-email').value = '';
     } catch (error) { status(error.message); }

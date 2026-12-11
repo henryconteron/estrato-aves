@@ -2,7 +2,7 @@ import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
-  reserveDriveFile,
+  reserveDriveFile, eraseNotebooks,
 } from './cuaderno.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup} from './archivos.mjs';
 import {mountMap} from './mapa.mjs';
@@ -853,6 +853,15 @@ setupCampaigns({
   openPanel,
   firstBook: openNotebook,
   retry: drainOutbox,
+  eraseLocal: async (keys, onBlocked) => {
+    if (state.busy || state.sending || state.downloadingMap) throw Error('Hay una operación en curso. Espera a que termine y vuelve a intentarlo.');
+    clearTimeout(draftTimer);
+    clearTimeout(retryTimer);
+    form.inert = true;
+    state.db?.close();
+    state.db = null;
+    await eraseNotebooks(keys, onBlocked);
+  },
   beforeSwitch: async () => {
     if (!activeCampaign && !legacyOpen) return;
     if (!state.db || state.busy || state.sending || state.downloadingMap) throw Error('Espera a que termine la operación antes de cambiar de cuaderno.');

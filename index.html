@@ -63,13 +63,24 @@
           <button type="submit" class="btn subtle">Dar acceso de edición y generar QR</button>
         </form>
         <div id="campaign-invitation" hidden>
+          <p id="invitation-recipient"></p>
           <canvas id="campaign-qr" role="img" aria-label="QR de invitación a la campaña"></canvas>
           <label for="campaign-qr-link">Enlace de invitación</label>
           <input id="campaign-qr-link" readonly>
+          <a id="invite-whatsapp" class="btn subtle" target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
+          <a id="invite-email" class="btn subtle">Enviar por correo</a>
+          <button id="invite-share-qr" type="button" class="btn subtle" hidden>Compartir imagen QR</button>
+          <a id="invite-download" class="btn subtle" download="estrato-aves-invitacion.png">Guardar imagen QR</a>
           <button id="campaign-copy" type="button" class="btn subtle">Copiar enlace</button>
         </div>
         <p id="campaign-status" class="hint" role="status"></p>
         <p><a id="campaign-drive-link" target="_blank" rel="noopener noreferrer" hidden>Abrir carpeta de esta campaña en Drive</a></p>
+        <details class="ident-details">
+          <summary>Datos de este dispositivo</summary>
+          <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
+          <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
+          <p id="reset-status" class="hint" role="status"></p>
+        </details>
     </section>
     <section id="registro" data-view hidden>
       <div class="intro cover">
