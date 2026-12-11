@@ -1,4 +1,5 @@
 const DB_NAME = 'estrato-aves';
+export const APP_VERSION = '0.15.0';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';
@@ -47,6 +48,17 @@ export function observationTitle(record) {
   return record.taxon_revisado || record.name || record.scientific || 'Ave sin identificar';
 }
 const DETECTIONS = new Set(['visual', 'auditiva', 'visual_y_auditiva']);
+export const COORD_SOURCES = {gps: 'GPS del teléfono', manual: 'Escrita a mano'};
+// Optional protocol codes. Records saved before 0.15.0 do not carry them.
+export const PROTOCOL_FIELDS = {visit: ['Visita', 40], point: ['Punto', 40], observer: ['Código de quien observa', 40]};
+// Species whose location is reserved by default, by scientific or common name.
+export const SENSITIVE_NAMES = [/\bspizaetus\s+isidori\b/, /\baguila\s+andina\b/, /\baguila\s+negra\s+y\s+castana\b/,
+  /\bvultur\s+gryphus\b/, /\bcondor\b/];
+
+export function isSensitiveName(...texts) {
+  const text = texts.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return SENSITIVE_NAMES.some(pattern => pattern.test(text));
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function requested(operation) {
@@ -65,21 +77,24 @@ export async function openBook(campaign) {
     }
     if (oldVersion < 2) operation.result.createObjectStore('outbox', {keyPath: 'digest'});
     if (oldVersion < 3) operation.result.createObjectStore('shared');
-    const visibility = operation.result.createObjectStore('visibility', {keyPath: 'uid'});
-    if (oldVersion >= 2) {
-      // Old receipts did not identify the individual records in a submitted package.
-      const tx = operation.transaction;
-      const history = tx.objectStore('outbox').count();
-      history.onsuccess = () => {
-        if (!history.result) return;
-        const cursor = tx.objectStore('records').openCursor();
-        cursor.onsuccess = () => {
-          if (!cursor.result) return;
-          const {uid, revision, restricted, archived} = cursor.result.value;
-          visibility.put({uid, pending: restricted || archived ? revision : null});
-          cursor.result.continue();
+    // Each step runs only for databases created before that version.
+    if (oldVersion < 4) {
+      const visibility = operation.result.createObjectStore('visibility', {keyPath: 'uid'});
+      if (oldVersion >= 2) {
+        // Old receipts did not identify the individual records in a submitted package.
+        const tx = operation.transaction;
+        const history = tx.objectStore('outbox').count();
+        history.onsuccess = () => {
+          if (!history.result) return;
+          const cursor = tx.objectStore('records').openCursor();
+          cursor.onsuccess = () => {
+            if (!cursor.result) return;
+            const {uid, revision, restricted, archived} = cursor.result.value;
+            visibility.put({uid, pending: restricted || archived ? revision : null});
+            cursor.result.continue();
+          };
         };
-      };
+      }
     }
   };
   operation.onblocked = () => { window.dispatchEvent(new Event('cuaderno-bloqueado')); };
@@ -127,6 +142,14 @@ export function unsentRecords(records, outbox) {
     }
   }
   return records.filter(row => row.revision > (versions.get(row.uid) || 0));
+}
+
+export function sentVersions(outbox) {
+  const versions = new Map();
+  for (const upload of outbox) {
+    for (const [uid, revision] of upload.versions || []) versions.set(uid, Math.max(versions.get(uid) || 0, revision));
+  }
+  return versions;
 }
 
 export function indexReceipt(db, digest, versions) {
@@ -253,6 +276,18 @@ export function validateRecord(record) {
       !optionalNumber(record.accuracy, 0, Number.MAX_VALUE)) {
     throw new Error('Revisa las coordenadas y la precisión.');
   }
+  for (const [key, [label, max]] of Object.entries(PROTOCOL_FIELDS)) {
+    if (record[key] !== undefined && (typeof record[key] !== 'string' || record[key].length > max)) {
+      throw new Error('Revisa el campo «' + label + '».');
+    }
+  }
+  if ((record.altitude !== undefined && !optionalNumber(record.altitude, -500, 9000)) ||
+      (record.altitudeAccuracy !== undefined && !optionalNumber(record.altitudeAccuracy, 0, Number.MAX_VALUE)) ||
+      (record.gpsSamples !== undefined && !optionalNumber(record.gpsSamples, 1, 1000, true)) ||
+      (record.coordSource !== undefined && !Object.hasOwn(COORD_SOURCES, record.coordSource)) ||
+      (record.appVersion !== undefined && (typeof record.appVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(record.appVersion)))) {
+    throw new Error('Revisa la altitud y el origen de las coordenadas.');
+  }
   if (!optionalNumber(record.minutes, 1, 1440, true) || !optionalNumber(record.count, 1, 99999, true)) {
     throw new Error('Revisa los minutos en el punto y el número de aves.');
   }
@@ -323,18 +358,25 @@ export function setArchived(db, uid, archived) {
 export function recoverRecords(db, incoming) {
   return transaction(db, ['records', 'visibility'], 'readwrite', async tx => {
     const records = tx.objectStore('records');
-    const existing = new Set(await requested(records.getAllKeys()));
+    const existing = new Map((await requested(records.getAll())).map(row => [row.uid, row.revision]));
     let added = 0;
+    let updated = 0;
     for (const {sharedBefore, ...record} of incoming) {
-      if (existing.has(record.uid)) continue;
-      records.add(record);
-      // Earlier backups did not distinguish local observations from previously shared ones.
-      if (sharedBefore !== false) {
-        tx.objectStore('visibility').put({uid: record.uid, pending: record.restricted || record.archived ? record.revision : null});
+      const known = existing.get(record.uid);
+      if (known !== undefined && known >= record.revision) continue;
+      records.put(record);
+      if (known !== undefined) {
+        await queueWithdrawal(tx, record);
+        updated++;
+      } else {
+        // Earlier backups did not distinguish local observations from previously shared ones.
+        if (sharedBefore !== false) {
+          tx.objectStore('visibility').put({uid: record.uid, pending: record.restricted || record.archived ? record.revision : null});
+        }
+        added++;
       }
-      existing.add(record.uid);
-      added++;
+      existing.set(record.uid, record.revision);
     }
-    return {added, skipped: incoming.length - added};
+    return {added, updated, skipped: incoming.length - added - updated};
   });
 }

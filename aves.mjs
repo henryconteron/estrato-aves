@@ -3,9 +3,11 @@ import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
   reserveDriveFile, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
+  APP_VERSION, isSensitiveName, sentVersions,
 } from './cuaderno.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions, selectFromPackage, packageDigest} from './archivos.mjs';
 import {mountMap} from './mapa.mjs';
+import {averageFixes} from './gps.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
@@ -16,7 +18,11 @@ const form = $('observation');
 const state = {db: null, records: [], editing: null, photos: [], audio: null, epoch: 0, dirty: false, busy: false,
   outbox: [], withdrawals: [], sending: false, sendAgain: false, driveNotice: '', shared: null, downloadingMap: false, pullAgain: false};
 const formKeys = ['kind', 'route', 'team', 'observed', 'name', 'scientific', 'certainty', 'count',
-  'detection', 'identification', 'minutes', 'notes', 'lat', 'lon', 'accuracy', ...Object.keys(ID_FIELDS)];
+  'detection', 'identification', 'minutes', 'notes', 'lat', 'lon', 'accuracy', 'altitude', 'altitudeAccuracy',
+  'coordSource', 'gpsSamples', 'visit', 'point', 'observer', ...Object.keys(ID_FIELDS)];
+const GPS_WINDOW = 20000;
+const GPS_GOOD = 10;
+const GPS_WARN = 30;
 const mediaUrls = [];
 const displayTime = new Intl.DateTimeFormat('es-EC', {dateStyle: 'medium', timeStyle: 'short'});
 const fieldDate = new Intl.DateTimeFormat('es-EC', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
@@ -144,13 +150,15 @@ function chooseKind() {
   }
 }
 
-function applyDraft(draft, route = '', team = '') {
+function applyDraft(draft, route = '', team = '', carry = {}) {
   clearTimeout(draftTimer);
+  stopGPS();
   state.epoch++;
   form.reset();
   $('observed').value = localDate();
   $('route').value = route;
   $('team').value = team;
+  for (const key of ['visit', 'observer']) $(key).value = carry[key] || '';
   if (draft) {
     for (const key of formKeys) {
       if (typeof draft.fields?.[key] === 'string') $(key).value = draft.fields[key];
@@ -175,6 +183,7 @@ function applyDraft(draft, route = '', team = '') {
   $('draft-status').textContent = state.dirty ? 'Borrador recuperado' : 'En este dispositivo';
   chooseKind();
   renderMedia();
+  if (!state.editing && !$('lat').value) autoStartGPS();
 }
 
 function renderMedia() {
@@ -256,29 +265,72 @@ async function addPhotos(input) {
   }
 }
 
+let gpsWatch = null;
+let gpsTimer = null;
+
+function stopGPS() {
+  if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+  clearTimeout(gpsTimer);
+  gpsWatch = gpsTimer = null;
+  $('gps').textContent = 'Usar GPS';
+}
+
+function showFix(result, finished) {
+  $('lat').value = result.lat.toFixed(7);
+  $('lon').value = result.lon.toFixed(7);
+  $('accuracy').value = result.accuracy.toFixed(1);
+  $('altitude').value = result.altitude === null ? '' : result.altitude.toFixed(0);
+  $('altitudeAccuracy').value = result.altitudeAccuracy === null ? '' : result.altitudeAccuracy.toFixed(1);
+  $('coordSource').value = 'gps';
+  $('gpsSamples').value = String(result.samples);
+  const altitude = result.altitude === null ? 'sin altitud' : 'altitud ' + result.altitude.toFixed(0) + ' m';
+  const text = (finished ? 'Posición promediada' : 'Promediando') + ' con ' + result.samples + ' lectura(s). Precisión ' +
+    result.accuracy.toFixed(1) + ' m, ' + altitude + '.';
+  const warning = result.accuracy > GPS_WARN ? ' Precisión baja: busca un claro o espera más lecturas.' : '';
+  $('gps-status').textContent = text + warning;
+  $('gps-status').classList.toggle('warn', Boolean(warning));
+  changed();
+}
+
 function takeGPS() {
+  if (gpsWatch !== null) {
+    stopGPS();
+    return;
+  }
   if (!navigator.geolocation || !window.isSecureContext) {
     $('gps-status').textContent = 'GPS disponible desde HTTPS o en localhost. También puedes escribir las coordenadas.';
     return;
   }
   const epoch = state.epoch;
-  $('gps').disabled = true;
-  $('gps-status').textContent = 'Buscando posición…';
-  navigator.geolocation.getCurrentPosition(({coords}) => {
-    $('gps').disabled = false;
-    if (epoch !== state.epoch) return;
-    $('lat').value = coords.latitude.toFixed(7);
-    $('lon').value = coords.longitude.toFixed(7);
-    $('accuracy').value = coords.accuracy.toFixed(1);
-    $('gps-status').textContent = 'Posición capturada. Precisión aproximada de ' + coords.accuracy.toFixed(1) + ' m.';
-    changed();
+  const fixes = [];
+  $('gps').textContent = 'Detener GPS';
+  $('gps-status').textContent = 'Buscando posición… Mantén el teléfono quieto unos segundos.';
+  const finish = () => {
+    stopGPS();
+    if (epoch === state.epoch && fixes.length) showFix(averageFixes(fixes), true);
+  };
+  gpsWatch = navigator.geolocation.watchPosition(({coords}) => {
+    if (epoch !== state.epoch) { stopGPS(); return; }
+    fixes.push({latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy,
+      altitude: coords.altitude, altitudeAccuracy: coords.altitudeAccuracy});
+    showFix(averageFixes(fixes), false);
+    if (fixes.length >= 5 && Math.min(...fixes.map(fix => fix.accuracy)) <= GPS_GOOD) finish();
   }, error => {
-    $('gps').disabled = false;
     if (epoch !== state.epoch) return;
+    if (fixes.length) { finish(); return; }
+    stopGPS();
     $('gps-status').textContent = error.code === 1
       ? 'Permite la ubicación en el navegador o escribe las coordenadas.'
       : 'GPS sin posición. Prueba con cielo abierto o escribe las coordenadas.';
-  }, {enableHighAccuracy: true, timeout: 25000, maximumAge: 0});
+  }, {enableHighAccuracy: true, timeout: 30000, maximumAge: 0});
+  gpsTimer = setTimeout(finish, GPS_WINDOW);
+}
+
+async function autoStartGPS() {
+  try {
+    const permission = await navigator.permissions?.query({name: 'geolocation'});
+    if (permission?.state === 'granted' && gpsWatch === null && !$('lat').value && !state.editing) takeGPS();
+  } catch { /* Some browsers do not expose the geolocation permission. */ }
 }
 
 function collectRecord() {
@@ -299,6 +351,9 @@ function collectRecord() {
     ...Object.fromEntries(Object.keys(ID_FIELDS).filter(key => bird && !$(key).disabled && values[key].trim())
       .map(key => [key, values[key].trim()])),
     lat: number('lat'), lon: number('lon'), accuracy: number('accuracy'),
+    altitude: number('altitude'), altitudeAccuracy: number('altitudeAccuracy'),
+    coordSource: values.coordSource || (previous ? undefined : 'manual'), gpsSamples: number('gpsSamples'),
+    visit: values.visit.trim(), point: values.point.trim(), observer: values.observer.trim(), appVersion: APP_VERSION,
     notes: values.notes.trim(), restricted: $('restricted').checked,
     archived: previous?.archived || false, photos: state.photos.slice(), audio: state.audio,
   };
@@ -312,9 +367,9 @@ async function submit(event) {
   form.inert = true;
   try {
     const record = collectRecord();
-    const nextDraft = {fields: {route: record.route, team: record.team}};
+    const nextDraft = {fields: {route: record.route, team: record.team, visit: record.visit, observer: record.observer}};
     await saveRecord(state.db, record, state.editing?.revision || 0, nextDraft);
-    applyDraft(null, record.route, record.team);
+    applyDraft(null, record.route, record.team, record);
     $('draft-status').textContent = 'Ficha guardada';
     showMessage('Ficha guardada en este dispositivo.', false, {label: 'Ver mis fichas', run: () => openPanel('fichas')});
     if (matchMedia('(max-width: 740px)').matches) window.scrollTo(0, 0);
@@ -418,7 +473,8 @@ function renderRecords() {
       const proposal = [record.name, record.scientific].filter(Boolean).join(' · ');
       if (proposal) card.append(element('p', 'Propuesta de campo · ' + proposal, 'hint'));
     } else if (record.scientific && title !== record.scientific) card.append(element('i', record.scientific));
-    card.append(element('p', [record.route, record.team, displayTime.format(new Date(record.observedAt))].filter(Boolean).join(' · '), 'hint'));
+    card.append(element('p', [record.route, record.visit && 'Visita ' + record.visit, record.point && 'Punto ' + record.point,
+      record.observer, record.team, displayTime.format(new Date(record.observedAt))].filter(Boolean).join(' · '), 'hint'));
     const detail = [record.count ? record.count + ' ave(s)' : '', record.minutes ? record.minutes + ' min' : '',
       record.photos.length ? record.photos.length + ' foto(s)' : '', record.audio ? 'Audio' : '',
       record.restricted ? 'Ubicación reservada' : ''].filter(Boolean).join(' · ');
@@ -500,10 +556,18 @@ async function updateSharedMap() {
   }
 }
 
-function exportSelection(records, forDrive = false) {
+function exportSelection(records, forDrive = false, outbox = state.outbox) {
   const route = $('export-route').value;
-  const eligible = records.filter(record => !record.archived && (!route || record.route === route));
-  const includeReserved = $('include-restricted').checked && !(forDrive && activeCampaign);
+  const inRoute = record => !route || record.route === route;
+  if (forDrive && activeCampaign) {
+    // Campaign packages carry reserved records with generalized coordinates, and archived
+    // records that were already shared, so QGIS can withdraw them.
+    const sent = sentVersions(outbox);
+    const selected = records.filter(record => inRoute(record) && (!record.archived || sent.has(record.uid)));
+    return {route, selected, omitted: 0};
+  }
+  const eligible = records.filter(record => !record.archived && inRoute(record));
+  const includeReserved = $('include-restricted').checked;
   const selected = eligible.filter(record => !record.restricted || includeReserved);
   return {route, selected, omitted: eligible.length - selected.length};
 }
@@ -515,7 +579,8 @@ function renderExport() {
   $('export-count').textContent = selected.length + ' ficha(s) en la descarga.' +
     (missingHistory ? ' Se comprobará el historial al sincronizar.' :
       ' Para sincronizar: ' + unsentRecords(forDrive, state.outbox).length + '.') +
-    (omitted ? ' ' + omitted + ' reservada(s) fuera del paquete.' : '');
+    (omitted ? ' ' + omitted + ' reservada(s) fuera de la descarga.' : '') +
+    (activeCampaign && forDrive.some(record => record.restricted) ? ' Las reservadas se sincronizan con coordenadas generalizadas a unos 1,1 km.' : '');
   $('export-zip').disabled = $('queue-drive').disabled = state.busy || !selected.length;
   if (activeCampaign && !exportSelection(state.records, true).selected.length) $('queue-drive').disabled = true;
 }
@@ -543,7 +608,7 @@ async function reconcileCampaignQueue(db, upload) {
   const published = [];
   for (const receipt of await campaignPackages()) {
     const row = known.get(receipt.digest);
-    const versions = row?.versions || await packageVersions(row?.blob || await historicalPackage(receipt));
+    const versions = row?.versions || receipt.versions || await packageVersions(row?.blob || await historicalPackage(receipt));
     if (!row?.versions || row.blob) await rememberDelivery(db, receipt, versions);
     published.push({versions});
   }
@@ -627,9 +692,9 @@ async function runExport(kind) {
   try {
     const records = await readRecords(state.db);
     if (kind === 'zip' || kind === 'drive') {
-      let {route, selected} = exportSelection(records, kind === 'drive');
+      const history = await readOutbox(state.db);
+      let {route, selected} = exportSelection(records, kind === 'drive', history);
       if (kind === 'drive') {
-        const history = await readOutbox(state.db);
         for (const receipt of history.filter(row => !row.versions && row.blob)) {
           receipt.versions = await packageVersions(receipt.blob);
           await indexReceipt(state.db, receipt.digest, receipt.versions);
@@ -641,7 +706,8 @@ async function runExport(kind) {
           return;
         }
       }
-      const blob = await makeGpsPackage(selected.sort((a, b) => a.uid.localeCompare(b.uid)), route);
+      const blob = await makeGpsPackage(selected.sort((a, b) => a.uid.localeCompare(b.uid)), route,
+        {shared: kind === 'drive' && Boolean(activeCampaign)});
       if (kind === 'drive') {
         const digest = await packageDigest(blob);
         const queued = await enqueueUpload(state.db, {digest, blob, route, enqueuedAt: new Date().toISOString()}, selected, !activeCampaign);
@@ -654,7 +720,9 @@ async function runExport(kind) {
       }
     } else {
       download(await makeBackup(records, new Set(await sharedIds(state.db))), 'estrato-aves-respaldo', 'json');
-      showMessage('Respaldo completo descargado.');
+      showMessage(records.some(record => record.restricted)
+        ? 'Respaldo descargado. Contiene coordenadas exactas de sitios reservados: guárdalo en un lugar protegido.'
+        : 'Respaldo completo descargado.');
     }
   } catch (error) { report(error); } finally { setBusy(false); }
 }
@@ -669,7 +737,7 @@ async function restore(file, example = false) {
       file = await response.blob();
     }
     const incoming = await readBackup(file);
-    const {added, skipped} = await recoverRecords(state.db, incoming);
+    const {added, updated, skipped} = await recoverRecords(state.db, incoming);
     await refresh();
     drainOutbox();
     if (example) {
@@ -682,7 +750,8 @@ async function restore(file, example = false) {
           openPanel('mapa');
           $('map-search').dispatchEvent(new Event('input'));
         }});
-    } else showMessage(added + ' ficha(s) recuperada(s). ' + skipped + ' ya estaban en el cuaderno.');
+    } else showMessage(added + ' ficha(s) recuperada(s), ' + updated + ' actualizada(s) con una revisión más reciente. ' +
+      skipped + ' ya estaban al día en el cuaderno.');
   } catch (error) { report(error); } finally { setBusy(false); }
 }
 
@@ -737,6 +806,44 @@ function setupInvitation() {
   window.addEventListener('online', check);
 }
 
+async function protectStorage() {
+  const target = $('storage-status');
+  if (!navigator.storage?.persist) {
+    target.textContent = 'Este navegador no permite proteger el almacenamiento. Descarga respaldos con frecuencia.';
+    return;
+  }
+  try {
+    const persisted = await navigator.storage.persisted() || await navigator.storage.persist();
+    const {usage = 0, quota = 0} = await navigator.storage.estimate?.() || {};
+    const free = quota - usage;
+    const mb = value => (value / MIB_BYTES).toFixed(0) + ' MB';
+    target.textContent = (persisted
+      ? 'Almacenamiento protegido: el navegador no borrará las fichas por falta de espacio.'
+      : 'Almacenamiento sin protección: instala la app y descarga respaldos con frecuencia.') +
+      (quota ? ' Usado ' + mb(usage) + ' de ' + mb(quota) + '.' : '');
+    if ((!persisted || (quota && free < 200 * MIB_BYTES)) && !sessionStorage.getItem('estrato-aves:aviso-espacio')) {
+      sessionStorage.setItem('estrato-aves:aviso-espacio', '1');
+      showMessage(persisted ? 'Queda poco espacio para fichas (' + mb(free) + '). Sincroniza o descarga un respaldo.'
+        : 'El navegador no protegió el almacenamiento de las fichas. Instala Estrato Aves y descarga un respaldo al volver de cada salida.', true);
+    }
+  } catch { target.textContent = 'No se pudo comprobar el almacenamiento.'; }
+}
+const MIB_BYTES = 1024 * 1024;
+
+function offerUpdate(worker) {
+  showMessage('Hay una nueva versión de Estrato Aves. Actualiza antes de salir a campo para que todo el equipo use la misma.', false, {
+    label: 'Actualizar ahora',
+    run: () => {
+      if (state.busy || state.sending || usingMicrophone) {
+        showMessage('Espera a que termine la operación en curso y vuelve a tocar Actualizar.', true);
+        return;
+      }
+      if (state.dirty) storeDraft().catch(report);
+      worker.postMessage('activar');
+    },
+  });
+}
+
 async function prepareOffline() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) {
     $('offline-ready').textContent = 'Abre en HTTPS o localhost';
@@ -748,6 +855,13 @@ async function prepareOffline() {
   if (workers.controller && !navigator.onLine) return;
   try {
     const registration = await workers.register('./sw.js');
+    if (registration.waiting && workers.controller) offerUpdate(registration.waiting);
+    registration.addEventListener('updatefound', () => {
+      const next = registration.installing;
+      next?.addEventListener('statechange', () => {
+        if (next.state === 'installed' && workers.controller) offerUpdate(next);
+      });
+    });
     if (workers.controller) {
       label.textContent = 'Listo sin conexión';
     } else if (registration.installing) {
@@ -831,7 +945,17 @@ form.addEventListener('input', event => {
   if (event.target.id === 'observed') showFieldDate();
   if (['kind', 'detection', 'revision_id'].includes(event.target.id)) chooseKind();
   if (['kind', 'detection', 'silueta', 'plumaje', 'conducta', 'voz', 'timbre'].includes(event.target.id)) renderComparison();
-  if (['lat', 'lon'].includes(event.target.id)) $('accuracy').value = '';
+  if (['lat', 'lon'].includes(event.target.id)) {
+    stopGPS();
+    for (const key of ['accuracy', 'altitude', 'altitudeAccuracy', 'gpsSamples']) $(key).value = '';
+    $('coordSource').value = 'manual';
+    $('gps-status').textContent = 'Coordenadas escritas a mano.';
+    $('gps-status').classList.remove('warn');
+  }
+  if (['name', 'scientific'].includes(event.target.id) && !$('restricted').checked && isSensitiveName($('name').value, $('scientific').value)) {
+    $('restricted').checked = true;
+    showMessage('Marqué la ubicación como reservada porque la especie es sensible. Puedes desmarcarla si no corresponde.');
+  }
   changed();
 });
 $('gps').addEventListener('click', takeGPS);
@@ -945,7 +1069,10 @@ window.addEventListener('offline', () => {
   renderMapStatus('Sin conexión.');
 });
 window.addEventListener('cuaderno-bloqueado', () => showMessage('Cierra las otras pestañas de Estrato Aves para terminar de abrir el cuaderno.', true));
+let hadController = Boolean(navigator.serviceWorker?.controller);
 navigator.serviceWorker?.addEventListener('controllerchange', () => {
+  if (hadController) { location.reload(); return; }
+  hadController = true;
   if (navigator.serviceWorker.controller) $('offline-ready').textContent = 'Listo sin conexión';
 });
 document.addEventListener('visibilitychange', () => {
@@ -971,9 +1098,9 @@ async function openNotebook() {
   }
   if (activeCampaign) {
     $('map-refresh').hidden = true;
-    $('restricted-help').textContent = 'Marca los sitios delicados antes de cerrar la salida para excluirlos del envío a Drive. Los paquetes ya cerrados conservan la selección original.';
+    $('restricted-help').textContent = 'Úsala para nidos, dormideros u otros sitios delicados. Al sincronizar, Drive recibe la ficha con coordenadas generalizadas a unos 1,1 km. La ubicación exacta queda en este dispositivo, en el respaldo y en la descarga manual. Si la ficha ya se había compartido, la versión generalizada reemplaza a la exacta en QGIS, pero el paquete anterior sigue en Drive hasta que la persona propietaria lo borre.';
     $('map-source').parentElement.hidden = true;
-    $('drive-help').textContent = 'Sincronizar envía las fichas nuevas o editadas de los recorridos seleccionados. Las ubicaciones reservadas quedan fuera. La descarga manual incluye la selección completa.';
+    $('drive-help').textContent = 'Sincronizar envía las fichas nuevas o editadas de los recorridos seleccionados. Las reservadas viajan con coordenadas generalizadas y las archivadas se retiran de QGIS. La descarga manual incluye las coordenadas exactas.';
   }
   await start();
 }
@@ -1001,6 +1128,7 @@ setupCampaigns({
 });
 showNetwork();
 prepareOffline();
+protectStorage();
 if (activeCampaign || legacyOpen) {
   setupInvitation();
   openNotebook();

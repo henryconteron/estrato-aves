@@ -1,4 +1,4 @@
-import {MAX_AUDIO, MAX_PHOTOS, MEDIA_TYPES, MIB, identificationFields, validateRecord} from './cuaderno.mjs';
+import {APP_VERSION, MAX_AUDIO, MAX_PHOTOS, MEDIA_TYPES, MIB, identificationFields, validateRecord} from './cuaderno.mjs';
 
 const MAX_PACKAGE = 128 * MIB;
 const MAX_BACKUP = 160 * MIB;
@@ -37,7 +37,8 @@ export async function compressPhoto(blob) {
     const width = image.width || image.naturalWidth;
     const height = image.height || image.naturalHeight;
     if (!width || !height) throw new Error('Dimensiones inválidas.');
-    const scale = Math.min(1, 1600 / Math.max(width, height));
+    // 2400 px keeps enough detail to review distant raptors; EXIF and GPS tags are not copied.
+    const scale = Math.min(1, 2400 / Math.max(width, height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
@@ -45,9 +46,13 @@ export async function compressPhoto(blob) {
     ctx.fillStyle = 'white';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve, reject) => {
-      canvas.toBlob(result => result ? resolve(result) : reject(new Error('JPEG inválido.')), 'image/jpeg', .86);
-    });
+    for (const quality of [.88, .8, .7, .6]) {
+      const jpeg = await new Promise((resolve, reject) => {
+        canvas.toBlob(result => result ? resolve(result) : reject(new Error('JPEG inválido.')), 'image/jpeg', quality);
+      });
+      if (jpeg.size <= 3 * MIB) return jpeg;
+    }
+    throw new Error('La foto comprimida supera 3 MB.');
   } catch {
     throw new Error('No pude leer la foto. Prueba JPEG, PNG o WebP.');
   } finally {
@@ -259,7 +264,25 @@ export async function packageDigest(blob) {
   return Array.from(checksum, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function makeGpsPackage(records, route) {
+// Shared campaign packages never carry the exact position of a reserved record.
+export const GENERALIZED_DECIMALS = 2;
+// Keeps tombstones valid for earlier versions of the QGIS plugin, which require habitat notes.
+export const ARCHIVED_NOTE = 'Ficha archivada por quien la registró.';
+const round = (value, decimals) => Number(value.toFixed(decimals));
+
+export function sharedView(record) {
+  if (record.archived) {
+    return {...record, lat: round(record.lat, GENERALIZED_DECIMALS), lon: round(record.lon, GENERALIZED_DECIMALS),
+      accuracy: null, altitude: null, altitudeAccuracy: null, notes: ARCHIVED_NOTE, photos: [], audio: null, generalized: true};
+  }
+  if (!record.restricted) return record;
+  return {...record, lat: round(record.lat, GENERALIZED_DECIMALS), lon: round(record.lon, GENERALIZED_DECIMALS),
+    accuracy: null, altitude: typeof record.altitude === 'number' ? Math.round(record.altitude / 100) * 100 : null,
+    altitudeAccuracy: null, generalized: true};
+}
+
+export function makeGpsPackage(records, route, {shared = false} = {}) {
+  if (shared) records = records.map(sharedView);
   if (!records.length) throw new Error('No hay fichas en esta selección.');
   if (records.length > MAX_RECORDS) throw new Error('El paquete supera 4.000 fichas. Exporta un recorrido por vez.');
   const files = [];
@@ -281,8 +304,12 @@ export function makeGpsPackage(records, route) {
         fecha_utc: qgisTime(record.observedAt), especie: record.name, nombre_cientifico: record.scientific,
         certeza: record.certainty, deteccion: record.detection, identificacion: record.identification,
         ...identificationFields(record),
+        visita: record.visit || '', punto: record.point || '', observador: record.observer || '',
         cantidad: record.count, minutos: record.minutes, precision_m: record.accuracy,
-        reservado: record.restricted, notas: record.notes,
+        altitud_m: record.altitude ?? null, precision_altitud_m: record.altitudeAccuracy ?? null,
+        origen_coordenadas: record.coordSource || '', lecturas_gps: record.gpsSamples ?? null,
+        reservado: record.restricted, coordenada_generalizada: Boolean(record.generalized), archivada: Boolean(record.archived),
+        version_app: record.appVersion || '', notas: record.notes,
         foto_1: photos[0] || '', foto_2: photos[1] || '', foto_3: photos[2] || '', audio,
       },
     };
@@ -291,7 +318,7 @@ export function makeGpsPackage(records, route) {
   if (observations.size > 48 * MIB) throw new Error('Los atributos superan 48 MB. Exporta un recorrido por vez para abrirlo en QGIS.');
   files.unshift(
     {name: 'estrato-aves.json', blob: new Blob([JSON.stringify({
-      format: 'estrato-aves-qgis', version: 1, route, records: records.length,
+      format: 'estrato-aves-qgis', version: 1, route, records: records.length, app: APP_VERSION, shared,
     })], {type: MIME})},
     {name: 'observaciones.geojson', blob: observations},
   );

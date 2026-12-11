@@ -1,12 +1,12 @@
 const PREFIX = 'estrato-aves-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE = PREFIX + 'v0.14.0';
+const CACHE = PREFIX + 'v0.15.0';
 const SHELL = [
   'recursos/jsqr-1.4.0.js',
   'index.html', 'interface.css', 'aves.mjs', 'cuaderno.mjs', 'archivos.mjs', 'guia.mjs',
   'manifest.webmanifest', 'favicon.ico', 'recursos/icon-192.png', 'recursos/icon-512.png', 'recursos/aguila-andina.jpg',
   'qgis/Estrato_Aves_QGIS.zip', 'mapa.mjs', 'sincronizar_mapa.mjs', 'recursos/mapa-napo.json',
   'recursos/salida-ficticia.json', 'sugerencias.mjs', 'envio.mjs', 'google.mjs',
-  'src/campanas/drive.mjs', 'src/campanas/panel.mjs', 'src/campanas/cuadernos.mjs', 'recursos/qrcode-generator.mjs',
+  'src/campanas/drive.mjs', 'gps.mjs', 'src/campanas/panel.mjs', 'src/campanas/cuadernos.mjs', 'recursos/qrcode-generator.mjs',
   'recursos/aguila-cuaderno.webp', 'recursos/tipografia/gloock.woff2',
   'recursos/tipografia/dm-sans.woff2', 'recursos/tipografia/simbolos.woff2',
 ];
@@ -16,6 +16,11 @@ self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
     SHELL.map(path => new Request(scoped(path), {cache: 'reload'}))
   )));
+});
+
+// The page asks for activation only after the person accepts the update.
+self.addEventListener('message', event => {
+  if (event.data === 'activar') self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {

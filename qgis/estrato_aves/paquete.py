@@ -94,8 +94,19 @@ def read_features(package):
                 raise ValueError()
         except (ValueError, AttributeError) as exc:
             raise ValueError(f"La ficha {uid} necesita un recorrido y una fecha con zona horaria.") from exc
+        for key, maximum in (("visita", 40), ("punto", 40), ("observador", 40), ("version_app", 20)):
+            value = props.get(key, "")
+            if not isinstance(value, str) or len(value) > maximum:
+                raise ValueError(f"El atributo {key} de la ficha {uid} es inválido.")
+        if props.get("origen_coordenadas", "") not in ("", "gps", "manual"):
+            raise ValueError(f"El origen de coordenadas de la ficha {uid} es inválido.")
+        for key in ("coordenada_generalizada", "archivada"):
+            if type(props.get(key, False)) is not bool:
+                raise ValueError(f"El atributo {key} de la ficha {uid} es inválido.")
         for key, low, high, integer in (("cantidad", 1, 99999, True), ("minutos", 1, 1440, True),
-                                        ("precision_m", 0, float("inf"), False)):
+                                        ("precision_m", 0, float("inf"), False),
+                                        ("altitud_m", -500, 9000, False), ("precision_altitud_m", 0, float("inf"), False),
+                                        ("lecturas_gps", 1, 1000, True)):
             value = props.get(key)
             if value is not None and not _number(value, low, high, integer):
                 raise ValueError(f"El atributo {key} de la ficha {uid} es inválido.")
