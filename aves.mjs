@@ -152,6 +152,7 @@ function applyDraft(draft, route = '', team = '') {
   }
   state.photos = draft?.photos || [];
   state.audio = draft?.audio || null;
+  $('audio-status').textContent = '';
   state.editing = draft?.editing || null;
   $('comparison').open = false;
   $('legacy-certainty').disabled = $('legacy-certainty').hidden = $('certainty').value !== 'confirmada';
@@ -197,6 +198,7 @@ function renderMedia() {
     mediaUrls.push(audio.src);
     const remove = button('Quitar audio', () => {
       state.audio = null;
+      $('audio-status').textContent = '';
       changed();
       renderMedia();
     });
@@ -779,12 +781,15 @@ $('audio').addEventListener('change', async event => {
   const file = event.target.files[0];
   event.target.value = '';
   if (!file || state.busy) return;
+  const notice = $('audio-status');
+  notice.textContent = '';
   try {
     state.audio = readAudio(file);
     state.dirty = true;
     renderMedia();
     await storeDraft();
-  } catch (error) { report(error); }
+    notice.textContent = 'Audio adjunto. Puedes escucharlo antes de guardar la ficha.';
+  } catch (error) { notice.textContent = error.message; }
 });
 $('cancel-edit').addEventListener('click', () => {
   if (state.dirty && !window.confirm('¿Salir y descartar los cambios del borrador?')) return;

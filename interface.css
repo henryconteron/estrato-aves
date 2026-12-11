@@ -147,6 +147,10 @@ legend { color: var(--forest); font: 400 1.2rem/1.3 var(--serif); padding: 0 .7r
 .file-button { position: relative; overflow: hidden; cursor: pointer; margin: 0; font-size: .91rem; }
 .file-button input { opacity: 0; position: absolute; inset: 0; width: 100%; cursor: pointer; }
 .file-button:has(input:disabled) { opacity: .55; cursor: default; }
+.audio-picker { width: 100%; }
+.audio-picker input { height: 100%; }
+#audio-help { margin-bottom: .55rem; }
+#audio-status:not(:empty) { margin-bottom: .65rem; }
 .message { position: sticky; top: .25rem; z-index: 2; padding: .65rem .85rem; margin-bottom: 1rem; background: #e4f1e4; border: 1px solid #a8c5ac; border-radius: 8px; }
 .message.error { background: #ffede5; border-color: #d4a28f; color: #723019; }
 .message .subtle { margin-left: .65rem; min-height: 34px; padding: .23rem .55rem; }

@@ -57,7 +57,9 @@ export async function compressPhoto(blob) {
 }
 
 export function readAudio(file) {
-  const ext = file.name.split('.').pop().toLowerCase();
+  const suffix = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
+  const mime = file.type.split(';')[0].toLowerCase();
+  const ext = suffix || Object.keys(MEDIA_TYPES).find(key => MEDIA_TYPES[key] === mime);
   if (!Object.hasOwn(MEDIA_TYPES, ext) || ext === 'jpg' || !file.size || file.size > MAX_AUDIO) {
     throw new Error('Usa audio MP3, WAV, M4A, OGG, Opus, WebM o AAC de hasta 15 MB.');
   }
