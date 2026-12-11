@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="interface.css">
   <script type="module" src="aves.mjs"></script>
 </head>
-<body>
+<body class="campaign-first">
   <header class="top">
     <div class="wrap top-inner">
       <div class="brand"><img src="recursos/icon-192.png" width="32" height="32" alt=""><strong>Estrato Aves</strong></div>
@@ -32,7 +32,46 @@
   </nav>
   <main class="wrap">
     <p id="message" class="message" role="status" hidden></p>
-    <section id="registro" data-view>
+    <section id="campanas" class="campaign-entry" data-view hidden>
+      <div class="intro"><h1>Campañas de campo</h1><p>Elige dónde guardar las salidas de tu equipo.</p></div>
+      <div class="entry-choices">
+        <button type="button" id="choose-create"><strong>Crear campaña</strong><span>Recibe las salidas en tu Google Drive.</span></button>
+        <button type="button" id="choose-join"><strong>Unirme a una campaña</strong><span>Entra con un QR o un enlace de invitación.</span></button>
+      </div>
+      <div id="campaign-connection" class="card" hidden>
+        <p id="campaign-instructions"></p>
+        <button id="campaign-connect" type="button" class="btn subtle" disabled>Conectar Google Drive</button>
+        <p id="campaign-account" class="hint"></p>
+        <form id="create-form" hidden>
+          <label for="campaign-name">Nombre de la campaña</label><input id="campaign-name" maxlength="90" required pattern=".*\S.*">
+          <label for="campaign-area">Zona de trabajo (opcional)</label><input id="campaign-area" maxlength="160">
+          <button id="campaign-create" type="submit" class="btn primary" disabled>Crear y abrir campaña</button>
+        </form>
+        <form id="join-form" hidden>
+          <label class="btn subtle file-button">Escanear QR<input id="scan-invite" type="file" accept="image/*" capture="environment"></label>
+          <label for="campaign-link">Enlace o código de invitación</label><input id="campaign-link" maxlength="1000" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button id="campaign-join" type="submit" class="btn primary" disabled>Unirme y abrir cuaderno</button>
+        </form>
+      </div>
+      <div id="saved-books" class="card" hidden>
+        <label for="campaign-select">Cuadernos en este dispositivo</label><select id="campaign-select"></select>
+        <button id="campaign-open" type="button" class="btn subtle">Abrir cuaderno</button>
+      </div>
+        <form id="campaign-invite" hidden>
+          <label for="campaign-email">Correo de Google de la persona invitada</label>
+          <input id="campaign-email" type="email" maxlength="254" autocomplete="off" required>
+          <button type="submit" class="btn subtle">Dar acceso de edición y generar QR</button>
+        </form>
+        <div id="campaign-invitation" hidden>
+          <canvas id="campaign-qr" role="img" aria-label="QR de invitación a la campaña"></canvas>
+          <label for="campaign-qr-link">Enlace de invitación</label>
+          <input id="campaign-qr-link" readonly>
+          <button id="campaign-copy" type="button" class="btn subtle">Copiar enlace</button>
+        </div>
+        <p id="campaign-status" class="hint" role="status"></p>
+        <p><a id="campaign-drive-link" target="_blank" rel="noopener noreferrer" hidden>Abrir carpeta de esta campaña en Drive</a></p>
+    </section>
+    <section id="registro" data-view hidden>
       <div class="intro cover">
         <div class="cover-copy">
           <div class="locality" id="campaign-locality" hidden>Sumaco <span>·</span> Napo, Ecuador</div>
@@ -179,42 +218,6 @@
     </section>
     <section id="exportar" data-view hidden>
       <div class="intro"><h1>Del campo a QGIS</h1><p>Reúne las fichas y sus archivos de evidencia en una sola descarga.</p></div>
-      <details id="campanas" class="card campaign-settings">
-        <summary>Campañas de Google Drive</summary>
-        <div class="campaign-controls">
-          <div>
-            <label for="campaign-select">Cuaderno</label><select id="campaign-select"></select>
-            <button id="campaign-open" type="button" class="btn subtle">Abrir cuaderno</button>
-            <p id="campaign-account" class="hint"></p>
-            <button id="campaign-connect" type="button" class="btn primary" disabled>Conectar Google Drive</button>
-          </div>
-          <div>
-            <form>
-              <label for="campaign-name">Nombre de la campaña nueva</label>
-              <input id="campaign-name" maxlength="90" pattern=".*\S.*" required>
-              <button id="campaign-create" type="submit" class="btn subtle" disabled>Crear campaña</button>
-            </form>
-            <form>
-              <label for="campaign-link">Enlace del QR de invitación</label>
-              <input id="campaign-link" maxlength="1000" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-              <button id="campaign-join" type="submit" class="btn subtle" disabled>Unirme a campaña</button>
-            </form>
-          </div>
-        </div>
-        <form id="campaign-invite" hidden>
-          <label for="campaign-email">Correo de Google de la persona invitada</label>
-          <input id="campaign-email" type="email" maxlength="254" autocomplete="off" required>
-          <button type="submit" class="btn subtle">Dar acceso de edición y generar QR</button>
-        </form>
-        <div id="campaign-invitation" hidden>
-          <canvas id="campaign-qr" role="img" aria-label="QR de invitación a la campaña"></canvas>
-          <label for="campaign-qr-link">Enlace de invitación</label>
-          <input id="campaign-qr-link" readonly>
-          <button id="campaign-copy" type="button" class="btn subtle">Copiar enlace</button>
-        </div>
-        <p id="campaign-status" class="hint" role="status"></p>
-        <p><a id="campaign-drive-link" target="_blank" rel="noopener noreferrer" hidden>Abrir carpeta de esta campaña en Drive</a></p>
-      </details>
       <div class="transfer-grid">
         <section class="card">
           <h2>Paquete para QGIS</h2>

@@ -108,10 +108,10 @@ export class DriveConnection {
     this.email = user.emailAddress || '';
   }
 
-  async create(name) {
+  async create(name, area = '') {
     const folder = await this.data(api('files', {fields: FIELDS}), {
       method: 'POST',
-      ...json({name: 'Estrato Aves - ' + name, mimeType: FOLDER, writersCanShare: false, appProperties: {estratoAves: MARKER}}),
+      ...json({name: 'Estrato Aves - ' + name, description: area, mimeType: FOLDER, writersCanShare: false, appProperties: {estratoAves: MARKER}}),
     });
     return this.validateFolder(folder);
   }

@@ -9,7 +9,7 @@ import {mountMap} from './mapa.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './src/campanas/panel.mjs';
+import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -60,6 +60,7 @@ function report(error) {
 }
 
 function openPanel(id, focus = true) {
+  if (!activeCampaign && !legacyOpen) id = 'campanas';
   const known = $(id)?.hasAttribute('data-view');
   if (!known) id = 'registro';
   if (location.hash !== '#' + id) {
@@ -702,8 +703,6 @@ async function prepareOffline() {
 }
 
 async function start() {
-  showNetwork();
-  prepareOffline();
   form.inert = true;
   try {
     state.db = await openBook(activeBook());
@@ -774,13 +773,6 @@ form.addEventListener('input', event => {
   if (['lat', 'lon'].includes(event.target.id)) $('accuracy').value = '';
   changed();
 });
-if (isSumacoCampaign) {
-  $('campaign-locality').hidden = false;
-  $('campaign-plate').hidden = false;
-  $('comparison').hidden = false;
-  $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos escritos y seleccionados en este dispositivo.';
-  $('comparison').addEventListener('toggle', renderComparison);
-}
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
 $('audio').addEventListener('change', async event => {
@@ -840,16 +832,29 @@ document.addEventListener('visibilitychange', () => {
     if (!$('mapa').hidden) updateSharedMap();
   }
 });
-if (activeCampaign) {
-  $('map-refresh').hidden = true;
-  $('restricted-help').textContent = 'Marca los sitios delicados antes de cerrar la salida para excluirlos del envío a Drive. Los paquetes ya cerrados conservan la selección original.';
-  $('map-source').parentElement.hidden = true;
-  $('drive-help').textContent = 'Las salidas van a la carpeta de la campaña activa. Las fichas reservadas solo se incluyen en la descarga local si marcas esa opción.';
+async function openNotebook() {
+  document.body.classList.remove('campaign-first');
+  if (isSumacoCampaign) {
+    $('campaign-locality').hidden = false;
+    $('campaign-plate').hidden = false;
+    $('comparison').hidden = false;
+    $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos escritos y seleccionados en este dispositivo.';
+    $('comparison').addEventListener('toggle', renderComparison);
+  }
+  if (activeCampaign) {
+    $('map-refresh').hidden = true;
+    $('restricted-help').textContent = 'Marca los sitios delicados antes de cerrar la salida para excluirlos del envío a Drive. Los paquetes ya cerrados conservan la selección original.';
+    $('map-source').parentElement.hidden = true;
+    $('drive-help').textContent = 'Las salidas van a la carpeta de la campaña activa. Las fichas reservadas solo se incluyen en la descarga local si marcas esa opción.';
+  }
+  await start();
 }
 setupCampaigns({
   openPanel,
+  firstBook: openNotebook,
   retry: drainOutbox,
   beforeSwitch: async () => {
+    if (!activeCampaign && !legacyOpen) return;
     if (!state.db || state.busy || state.sending || state.downloadingMap) throw Error('Espera a que termine la operación antes de cambiar de cuaderno.');
     if (state.dirty) {
       clearTimeout(draftTimer);
@@ -857,8 +862,27 @@ setupCampaigns({
     }
   },
 });
-setupInvitation();
-start();
+showNetwork();
+prepareOffline();
+if (activeCampaign || legacyOpen) {
+  setupInvitation();
+  openNotebook();
+} else openPanel('campanas', false);
+
+// Offer access to existing local entries, including drafts and pending exports.
+async function findLocalNotebook() {
+  const db = await openBook();
+  try {
+    const tx = db.transaction(['records', 'drafts', 'outbox', 'shared']);
+    const counts = await Promise.all(Array.from(tx.objectStoreNames, name => new Promise((resolve, reject) => {
+      const count = tx.objectStore(name).count();
+      count.onsuccess = () => resolve(count.result);
+      count.onerror = () => reject(count.error);
+    })));
+    if (counts.some(Boolean) || localStorage.getItem('estrato-aves:sesion:' + new URL('.', location.href).pathname)) enableLegacyBook();
+  } finally { db.close(); }
+}
+findLocalNotebook().catch(report);
 setInterval(() => {
   if (!$('mapa').hidden && !document.hidden && navigator.onLine) updateSharedMap();
 }, 30000);

@@ -258,3 +258,12 @@ legend { color: var(--forest); font: 400 1.2rem/1.3 var(--serif); padding: 0 .7r
   .top-inner { padding-left: .35rem; }
   .save-bar .primary { min-width: 0; padding-inline: .8rem; }
 }
+
+.campaign-first .nav, .campaign-first .campaign-bar { display: none; }
+.campaign-entry { max-width: 44rem; margin: 0 auto; }
+.entry-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: .75rem; }
+.entry-choices button { text-align: left; background: var(--card); color: var(--pine); border: 1px solid var(--line); border-left: 4px solid var(--forest); border-radius: 4px; padding: 1rem; }
+.entry-choices button[aria-pressed=true] { background: var(--moss); border-color: var(--forest); }
+.entry-choices strong { display: block; font: 1.45rem var(--serif); }
+.entry-choices span { display: block; margin-top: .4rem; font-size: .92rem; }
+.campaign-entry .card, .campaign-entry form:not([hidden]), .campaign-entry .btn { margin-top: .7rem; }

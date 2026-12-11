@@ -1,6 +1,7 @@
 const PREFIX = 'estrato-aves-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE = PREFIX + 'v0.10.0';
+const CACHE = PREFIX + 'v0.11.0';
 const SHELL = [
+  'recursos/jsqr-1.4.0.js',
   'index.html', 'interface.css', 'aves.mjs', 'cuaderno.mjs', 'archivos.mjs', 'guia.mjs',
   'manifest.webmanifest', 'favicon.ico', 'recursos/icon-192.png', 'recursos/icon-512.png', 'recursos/aguila-andina.jpg',
   'qgis/Estrato_Aves_QGIS.zip', 'mapa.mjs', 'sincronizar_mapa.mjs', 'recursos/mapa-napo.json',
