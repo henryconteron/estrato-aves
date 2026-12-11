@@ -8,7 +8,7 @@ from qgis.gui import QgsAttributeForm, QgsMediaWidget
 from qgis.core import QgsProject, QgsSettings
 
 from .importador import import_package, open_layer
-from .recepcion import DriveReceiver, settings
+from .recepcion import DriveReceiver, select_inbox, settings
 
 
 MENU = "&Estrato Aves"
@@ -54,6 +54,9 @@ class EstratoAvesPlugin:
         self.action = QAction("Importar paquete", self.iface.mainWindow())
         self.action.triggered.connect(self.choose_package)
         self.iface.addPluginToMenu(MENU, self.action)
+        self.sync_action = QAction("Sincronizar con Drive…", self.iface.mainWindow())
+        self.sync_action.triggered.connect(self.sync_drive)
+        self.iface.addPluginToMenu(MENU, self.sync_action)
         self.drive_action = QAction("Recepción automática desde Drive", self.iface.mainWindow())
         self.drive_action.setCheckable(True)
         self.drive_action.setChecked(bool(settings()) and QgsSettings().value("estrato_aves/drive_enabled", True, type=bool))
@@ -71,6 +74,8 @@ class EstratoAvesPlugin:
         if self.receiver:
             self.receiver.stop()
             self.receiver = None
+        self.iface.removePluginMenu(MENU, self.sync_action)
+        self.sync_action.deleteLater()
         if self.drive_action:
             self.iface.removePluginMenu(MENU, self.drive_action)
             self.drive_action.deleteLater()
@@ -99,6 +104,34 @@ class EstratoAvesPlugin:
     def show_arrival(self, layer, reused):
         label = "Salida disponible" if reused else "Salida recibida de Drive"
         self.iface.messageBar().pushSuccess("Estrato Aves", f"{label}: {layer.featureCount()} ficha(s).")
+
+    def sync_drive(self):
+        current = settings()
+        folder = QFileDialog.getExistingDirectory(self.iface.mainWindow(), "Selecciona la carpeta de campaña en Drive para escritorio",
+                                                  str(current[0]) if current else "")
+        if not folder:
+            return
+        try:
+            inbox, output = select_inbox(folder)
+            layers = []
+            receiver = DriveReceiver(inbox, output, lambda layer, reused: layers.append(layer))
+            failures = receiver.scan(all_packages=True)
+        except (OSError, ValueError, TypeError) as exc:
+            self.iface.messageBar().pushWarning("Estrato Aves", str(exc))
+            return
+        if self.receiver:
+            self.receiver.stop()
+            self.receiver = None
+        if self.drive_action.isChecked():
+            receiver.on_arrival = self.show_arrival
+            self.receiver = receiver
+            receiver.timer.start()
+        if failures:
+            self.iface.messageBar().pushWarning("Estrato Aves", "Sincronización incompleta. " + failures[0])
+        elif layers:
+            self.iface.messageBar().pushSuccess("Estrato Aves", f"{inbox.name} · {len(receiver.seen)} paquetes · {layers[-1].featureCount()} fichas.")
+        else:
+            self.iface.messageBar().pushInfo("Estrato Aves", "Todavía no hay paquetes de Estrato Aves en la carpeta seleccionada.")
 
     def choose_package(self):
         window = self.iface.mainWindow()

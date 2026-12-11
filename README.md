@@ -24,4 +24,4 @@ Al sincronizar sin señal, la app prepara la salida con las fichas pendientes de
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 
-El complemento QGIS 0.6.0 reúne los paquetes importados en una misma carpeta de salida en una capa. Conserva la revisión más alta de cada ficha aunque importes los paquetes en otro orden. Mantén las carpetas de adjuntos junto al GeoPackage para poder abrir las fotos y grabaciones.
+En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…** y selecciona la carpeta local de la campaña en Drive para escritorio. El complemento 0.7.0 carga sus paquetes en una capa y conserva la revisión más alta de cada ficha. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto. Puedes volver a sincronizar para cambiar de campaña. Cada carpeta conserva su propio GeoPackage y sus adjuntos.
