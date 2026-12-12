@@ -114,6 +114,7 @@ function paint() {
         (connection?.ready ? ' Cuenta conectada: ' + connection.email + '.' : ' Conecta Google para enviar las fichas.');
   }
   $('campaign-open').disabled = working;
+  $('campaign-close').disabled = working;
   $('campaign-reset').disabled = working;
   $('scan-invite').disabled = working;
   $('choose-create').disabled = $('choose-join').disabled = working;
@@ -227,7 +228,7 @@ function restart() {
   location.reload();
 }
 
-export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, eraseLocal}) {
+export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, eraseLocal, pendingCount = () => 0}) {
   $('campaign-reset').addEventListener('click', async () => {
     if (working || !confirm('¿Borrar todos los datos de Estrato Aves de este dispositivo? Las fichas, fotos, audios y salidas que aún no enviaste se perderán. Esta acción es irreversible.')) return;
     toggleBusy(true);
@@ -267,6 +268,26 @@ export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, erase
     choose('manage');
   });
   $('campaign-continue').addEventListener('click', () => openPanel('registro'));
+  $('campaign-close').addEventListener('click', async () => {
+    if (working) return;
+    const pending = pendingCount();
+    const question = pending
+      ? 'Tienes ' + pending + (pending === 1 ? ' ficha sin enviar' : ' fichas sin enviar') + '. Quedarán guardadas en este dispositivo y se enviarán cuando vuelvas a abrir la campaña. ¿Cerrar la campaña de todos modos?'
+      : '¿Cerrar esta campaña en este dispositivo? Las fichas quedan guardadas y puedes volver a abrirla desde el inicio.';
+    if (!confirm(question)) return;
+    try {
+      toggleBusy(true);
+      await beforeSwitch();
+      registry.activate(null);
+      sessionStorage.removeItem(legacyKey);
+      sessionStorage.removeItem(pendingInvite);
+      history.replaceState(null, '', base.pathname + '#campanas');
+      location.reload();
+    } catch (error) {
+      status(error.message);
+      toggleBusy(false);
+    }
+  });
   if (activeCampaign || legacyOpen) $('campaign-other').open = false;
   $('choose-create').addEventListener('click', () => choose('create'));
   $('choose-join').addEventListener('click', () => choose('join'));
