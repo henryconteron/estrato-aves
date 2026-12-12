@@ -23,7 +23,7 @@ from qgis.core import (
 from qgis.gui import QgsExternalResourceWidget, QgsFileWidget
 
 
-from .paquete import IDENTIFICATION_FIELDS, PACKAGE_LIMIT, PHOTOS, UUID, read_features
+from .paquete import AGE_FIELDS, CODED_FIELDS, IDENTIFICATION_FIELDS, PACKAGE_LIMIT, PHOTOS, UUID, read_features
 
 
 FIELDS = (
@@ -55,6 +55,17 @@ FIELDS = (
     ("coordenada_generalizada", QVariant.Bool, "Coordenada generalizada"),
     ("archivada", QVariant.Bool, "Archivada (retirada de la campaña)"),
     ("version_app", QVariant.String, "Versión de la app"),
+    ("protocolo", QVariant.String, CODED_FIELDS["protocolo"][0]),
+    ("hora_inicio", QVariant.String, "Hora de inicio de la salida"),
+    ("distancia_km", QVariant.Double, "Distancia recorrida (km)"),
+    ("observadores", QVariant.Int, "Número de observadores"),
+    *((key, QVariant.String, CODED_FIELDS[key][0]) for key in (
+        "lista_completa", "visibilidad", "lluvia", "neblina", "nubosidad", "viento", "ruido", "distancia_ave",
+        "minuto_conteo", "actividad", "direccion_vuelo", "altura_vuelo")),
+    *((key, QVariant.Int, label) for key, label in AGE_FIELDS.items()),
+    *((key, QVariant.String, CODED_FIELDS[key][0]) for key in ("sexo", "reproduccion", "marca")),
+    ("codigo_marca", QVariant.String, "Color o código de la marca"),
+    *((key, QVariant.String, CODED_FIELDS[key][0]) for key in ("tipo_sitio", "amenaza")),
     ("notas", QVariant.String, "Notas de campo"),
     ("foto_1", QVariant.String, "Foto 1"),
     ("foto_2", QVariant.String, "Foto 2"),
@@ -92,6 +103,31 @@ def _write_geopackage(rows, path):
     result = QgsVectorFileWriter.writeAsVectorFormatV3(source, str(path), QgsProject.instance().transformContext(), options)
     if result[0] != QgsVectorFileWriter.NoError:
         raise ValueError("QGIS no pudo escribir el GeoPackage: " + str(result[1]))
+
+
+def _configure(layer, path):
+    """Set aliases, readable code labels and media viewers on an Estrato Aves layer."""
+    layer.setCustomProperty("estrato_aves/field_audio", True)
+    for name, _, label in FIELDS:
+        idx = layer.fields().indexFromName(name)
+        if idx < 0:
+            continue
+        layer.setFieldAlias(idx, label)
+        if name in CODED_FIELDS:
+            # Show readable labels in the attribute form while the GeoPackage keeps the stable codes.
+            values = [{text: code} for code, text in CODED_FIELDS[name][1].items()]
+            layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("ValueMap", {"map": values}))
+        if name in PHOTOS or name == "audio":
+            viewer = QgsExternalResourceWidget.Image if name in PHOTOS else QgsExternalResourceWidget.Audio
+            layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("ExternalResource", {
+                "DefaultRoot": str(path.parent),
+                "RelativeStorage": int(QgsFileWidget.RelativeDefaultPath),
+                "DocumentViewer": int(viewer),
+                "FileWidget": True,
+                "FileWidgetButton": False,
+                "UseLink": True,
+                "FullUrl": True,
+            }))
 
 
 def import_package(filename, parent, expected_digest=None):
@@ -225,6 +261,7 @@ def open_layer(snapshot):
         if layer.source().split("|subset=")[0] == source:
             if not layer.subsetString():
                 layer.setSubsetString(VISIBLE)
+            _configure(layer, path)
             layer.dataProvider().reloadData()
             layer.updateExtents(True)
             layer.triggerRepaint()
@@ -235,22 +272,6 @@ def open_layer(snapshot):
     # Archived records stay in the file as a generalized tombstone, so an older revision
     # cannot bring them back, but the campaign layer hides them.
     layer.setSubsetString(VISIBLE)
-    layer.setCustomProperty("estrato_aves/field_audio", True)
-    for name, _, label in FIELDS:
-        idx = layer.fields().indexFromName(name)
-        if idx < 0:
-            continue
-        layer.setFieldAlias(idx, label)
-        if name in PHOTOS or name == "audio":
-            viewer = QgsExternalResourceWidget.Image if name in PHOTOS else QgsExternalResourceWidget.Audio
-            layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup("ExternalResource", {
-                "DefaultRoot": str(path.parent),
-                "RelativeStorage": int(QgsFileWidget.RelativeDefaultPath),
-                "DocumentViewer": int(viewer),
-                "FileWidget": True,
-                "FileWidgetButton": False,
-                "UseLink": True,
-                "FullUrl": True,
-            }))
+    _configure(layer, path)
     project.addMapLayer(layer)
     return layer

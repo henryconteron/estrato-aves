@@ -29,6 +29,38 @@ En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El
 - **Conectar con Google…** abre el navegador de la misma computadora. Conecta una cuenta con acceso, elige la carpeta de la campaña y pulsa **Traer fichas a QGIS**. Si el navegador pide permiso de red local, permite la conexión con QGIS. Google gestiona el inicio de sesión. El complemento recibe los paquetes y conserva una copia local con sus fotos y audios. Vuelve a sincronizar para recibir las siguientes salidas.
 - **Usar carpeta local…** lee la campaña desde Drive para escritorio. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto.
 
+## Novedades de la versión 0.16.0
+
+La ficha sigue ahora los métodos con los que se registra en campo a las aves, y en especial a las rapaces:
+
+- **Datos de la salida**, que se repiten en cada ficha hasta empezar otra salida: protocolo (conteo en punto fijo, recorrido, vigilancia desde mirador o dormidero, registro ocasional), hora de inicio, duración, distancia recorrida, número de personas, lista completa y condiciones. Visibilidad, lluvia, neblina y nubosidad usan la escala de 1 a 3 de la hoja nacional de conteo del cóndor andino. Avisa cuando la lluvia, la neblina, el viento o el ruido reducen la detección (Ralph et al. 1995).
+- **Datos de cada detección**: banda de distancia (menos de 25 m, 25 a 50 m, 50 a 100 m, más de 100 m, sobrevuelo), minuto del conteo (0 a 3, 3 a 5, 5 a 10), actividad, dirección y altura de vuelo, número por edad (adultos, subadultos, juveniles, sin determinar), sexo, código de reproducción de eBird y marcas o transmisores.
+- **Hábitat o amenaza** con tipo de amenaza (tala, quema, cacería, persecución, envenenamiento, ataques a animales domésticos, tendidos eléctricos, perros, minería, vías).
+- **Reserva automática** de la ubicación, como piden las bases de los Fondos FCAE 2027 (sección 21): especies sensibles, nidos y dormideros, códigos de reproducción que revelan un nido, aves marcadas o con transmisor, y conflictos o persecución.
+- Interfaz: la campaña abierta aparece primero en Campañas; el menú muestra cuántas fichas faltan por enviar; cada ficha indica si está sin enviar, en cola o enviada, con su primera foto; archivar se puede deshacer; el mapa muestra tu ubicación; la sección Enviar separa el envío, QGIS, el respaldo y los datos de prueba.
+- El complemento de QGIS 0.10.0 añade los campos nuevos al GeoPackage y muestra los códigos con su nombre en el formulario. Los paquetes y GeoPackages anteriores siguen siendo válidos.
+
+### Correspondencia con Darwin Core
+
+| Campo del paquete | Darwin Core |
+| --- | --- |
+| `uid` | `occurrenceID` |
+| `recorrido`, `visita`, `punto`, `hora_inicio` | `eventID` (combinados), `locality`, `eventTime` |
+| `protocolo` | `samplingProtocol` |
+| `minutos`, `distancia_km` | `samplingEffort` |
+| `observador`, `observadores` | `recordedBy`, número de personas en `samplingEffort` |
+| `cantidad` | `individualCount` |
+| `adultos`, `subadultos`, `juveniles`, `edad_nd` | `lifeStage` (una fila por clase al publicar) |
+| `sexo` | `sex` |
+| `actividad`, `reproduccion` | `behavior`, `reproductiveCondition` |
+| `especie`, `nombre_cientifico` | `vernacularName`, `scientificName` |
+| `certeza`, `revisor`, `fecha_revision` | `identificationVerificationStatus`, `identifiedBy`, `dateIdentified` |
+| `precision_m`, `altitud_m` | `coordinateUncertaintyInMeters`, `minimumElevationInMeters` |
+| `coordenada_generalizada` | `dataGeneralizations` e `informationWithheld` |
+| `tipo` = `sin_deteccion` | `occurrenceStatus` = `absent` |
+
+Fuentes: Ralph, Droege y Sauer (1995), *Managing and monitoring birds using point counts* (PSW-GTR-149); protocolos y códigos de reproducción de eBird; Darwin Core (TDWG); protocolo nacional de conteo simultáneo del cóndor andino (MAE); bases de los Fondos FCAE de Investigación 2027.
+
 ## Novedades de la versión 0.15.0
 
 - Pide al navegador almacenamiento protegido y muestra el espacio usado en **Campañas → Datos de este dispositivo**.

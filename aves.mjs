@@ -3,8 +3,10 @@ import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
   reserveDriveFile, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
-  APP_VERSION, isSensitiveName, sentVersions,
+  APP_VERSION, sentVersions, sensitiveReason, deliveryStates, BREEDING, FLYING, AGE_FIELDS, PROTOCOLS, CONDITIONS,
+  ACTIVITIES, DISTANCES, COUNT_WINDOWS, HEIGHTS, SEXES, MARKS, SITES, THREATS,
 } from './cuaderno.mjs';
+import {guia} from './guia.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions, selectFromPackage, packageDigest} from './archivos.mjs';
 import {mountMap} from './mapa.mjs';
 import {averageFixes} from './gps.mjs';
@@ -17,9 +19,23 @@ const $ = id => document.getElementById(id);
 const form = $('observation');
 const state = {db: null, records: [], editing: null, photos: [], audio: null, epoch: 0, dirty: false, busy: false,
   outbox: [], withdrawals: [], sending: false, sendAgain: false, driveNotice: '', shared: null, downloadingMap: false, pullAgain: false};
-const formKeys = ['kind', 'route', 'team', 'observed', 'name', 'scientific', 'certainty', 'count',
-  'detection', 'identification', 'minutes', 'notes', 'lat', 'lon', 'accuracy', 'altitude', 'altitudeAccuracy',
-  'coordSource', 'gpsSamples', 'visit', 'point', 'observer', ...Object.keys(ID_FIELDS)];
+// Fields of the sampling event. They are repeated on every record until a new event starts.
+const EVENT_KEYS = ['route', 'team', 'visit', 'observer', 'observers', 'protocol', 'startTime', 'minutes', 'distanceKm',
+  'complete', ...Object.keys(CONDITIONS)];
+// Optional coded fields of one detection or site; empty values are not stored.
+const CODED_KEYS = ['distanceBand', 'countWindow', 'activity', 'flightDirection', 'flightHeight', 'sex', 'breeding', 'marked',
+  'markCode', 'siteType', 'threat'];
+const BIRD_ONLY = new Set(['distanceBand', 'countWindow', 'activity', 'flightDirection', 'flightHeight', 'sex', 'breeding',
+  'marked', 'markCode', ...Object.keys(AGE_FIELDS)]);
+const formKeys = ['kind', 'observed', 'name', 'scientific', 'certainty', 'count',
+  'detection', 'identification', 'notes', 'lat', 'lon', 'accuracy', 'altitude', 'altitudeAccuracy',
+  'coordSource', 'gpsSamples', 'point', ...EVENT_KEYS, ...CODED_KEYS, ...Object.keys(AGE_FIELDS), ...Object.keys(ID_FIELDS)];
+const PROTOCOL_HELP = {
+  punto: 'Cuenta desde el mismo lugar durante un tiempo fijo (5 o 10 min). Anota la distancia de cada ave y en qué minuto la detectaste.',
+  recorrido: 'Avanza por el sendero anotando lo que detectas. Registra la duración y la distancia recorrida.',
+  mirador: 'Observa rapaces o un dormidero desde un punto con vista amplia. Anota la hora de cada detección, la edad y hacia dónde vuela.',
+  incidental: 'Observación fuera de un conteo. No sirve para estimar abundancia, pero sí como registro de presencia.',
+};
 const GPS_WINDOW = 20000;
 const GPS_GOOD = 10;
 const GPS_WARN = 30;
@@ -80,6 +96,8 @@ function openPanel(id, focus = true) {
     if (focus && known) history.pushState(null, '', '#' + id);
     else history.replaceState(null, '', '#' + id);
   }
+  // The form's GPS reading belongs to the open record; it also frees the receiver for the map.
+  if (id !== 'registro' && gpsWatch !== null) stopGPS();
   if (focus && $(id).hidden) $('message').hidden = true;
   document.querySelectorAll('[data-view]').forEach(view => { view.hidden = view.id !== id; });
   document.querySelectorAll('[data-panel]').forEach(tab => {
@@ -130,35 +148,78 @@ function changed() {
 function chooseKind() {
   const bird = $('kind').value === 'ave';
   const noDetection = $('kind').value === 'sin_deteccion';
+  const protocol = $('protocol').value;
   $('bird-fields').disabled = !bird;
   $('bird-fields').hidden = !bird;
+  $('threat-field').hidden = $('kind').value !== 'habitat';
   $('no-detection-hint').hidden = !noDetection;
   $('minutes').required = noDetection;
   $('notes').required = $('kind').value === 'habitat';
   const mode = $('detection').value;
   const result = $('revision_id').value;
+  $('traits-hint').hidden = Boolean(mode);
   for (const [section, visible] of [
     ['visual-traits', mode === 'visual' || mode === 'visual_y_auditiva'],
     ['sound-traits', mode === 'auditiva' || mode === 'visual_y_auditiva'],
     ['review-fields', Boolean(result)], ['review-name', Boolean(result) && result !== 'inconclusa'],
+    ['window-field', protocol === 'punto'], ['distance-field', protocol === 'recorrido'],
+    ['direction-field', FLYING.has($('activity').value)], ['height-field', FLYING.has($('activity').value)],
+    ['mark-code-field', Boolean($('marked').value) && $('marked').value !== 'no'],
   ]) {
     $(section).hidden = !visible;
-    for (const field of $(section).querySelectorAll('input, textarea')) {
+    for (const field of $(section).querySelectorAll('input, textarea, select')) {
       field.disabled = !visible;
       if (section.startsWith('review-')) field.required = visible;
     }
   }
+  $('protocol-help').textContent = PROTOCOL_HELP[protocol] || '';
+  const poor = $('rain').value === '1' || $('fog').value === '1' || Number($('wind').value) >= 2 || $('noise').value === '2';
+  $('conditions-warning').hidden = !poor;
+  showEventSummary();
+  showSensitivity();
 }
 
-function applyDraft(draft, route = '', team = '', carry = {}) {
+function optionText(id) {
+  const select = $(id);
+  return select.value ? select.selectedOptions[0].textContent : '';
+}
+
+function showEventSummary() {
+  const parts = [$('route').value.trim() || 'Sin recorrido', optionText('protocol'), $('visit').value && 'Visita ' + $('visit').value,
+    $('observer').value, $('startTime').value && 'desde ' + $('startTime').value, $('minutes').value && $('minutes').value + ' min',
+    $('distanceKm').value && !$('distance-field').hidden && $('distanceKm').value + ' km',
+    ...['rain', 'wind'].map(key => $(key).value && CONDITIONS[key][0] + ': ' + optionText(key).toLowerCase())];
+  $('event-summary').textContent = parts.filter(Boolean).join(' · ');
+}
+
+function sensitivityValues() {
+  const values = Object.fromEntries(['name', 'scientific', 'siteType', 'breeding', 'marked', 'threat']
+    .map(key => [key, $(key).disabled || $(key).closest('[hidden]') ? '' : $(key).value]));
+  if ($('kind').value !== 'ave') values.name = values.scientific = values.breeding = values.marked = '';
+  return values;
+}
+
+function showSensitivity() {
+  const reason = sensitiveReason(sensitivityValues());
+  $('restricted-reason').hidden = !reason;
+  $('restricted-reason').textContent = reason ? 'Se recomienda reservarla porque ' + reason + ' (bases FCAE, sección 21).' : '';
+  return reason;
+}
+
+function eventValues(source) {
+  return Object.fromEntries(EVENT_KEYS.map(key => [key, source[key] == null ? '' : String(source[key])]));
+}
+
+function applyDraft(draft, carry = {}) {
   clearTimeout(draftTimer);
   stopGPS();
   state.epoch++;
+  state.comparing = false;
   form.reset();
+  $('comparison-results').replaceChildren();
+  $('comparison-status').textContent = '';
   $('observed').value = localDate();
-  $('route').value = route;
-  $('team').value = team;
-  for (const key of ['visit', 'observer']) $(key).value = carry[key] || '';
+  for (const key of EVENT_KEYS) $(key).value = carry[key] || '';
   if (draft) {
     for (const key of formKeys) {
       if (typeof draft.fields?.[key] === 'string') $(key).value = draft.fields[key];
@@ -170,10 +231,12 @@ function applyDraft(draft, route = '', team = '', carry = {}) {
   $('audio-file').closest('details').open = false;
   $('audio-status').textContent = '';
   state.editing = draft?.editing || null;
-  $('comparison').open = false;
   $('legacy-certainty').disabled = $('legacy-certainty').hidden = $('certainty').value !== 'confirmada';
-  $('propuesta-id').open = Boolean($('name').value || $('scientific').value || $('comparacion').value || $('identification').value || $('certainty').value !== 'por_revisar');
+  $('propuesta-id').open = Boolean($('scientific').value || $('comparacion').value || $('identification').value);
+  $('demography').open = ['sex', 'breeding', 'marked', ...Object.keys(AGE_FIELDS)].some(key => $(key).value);
+  $('traits').open = ['silueta', 'plumaje', 'conducta', 'timbre', 'voz', 'condiciones'].some(key => $(key).value);
   $('revision-ave').open = Boolean($('revision_id').value);
+  $('event-details').open = !$('route').value.trim();
   state.dirty = Boolean(draft?.dirty);
   $('gps-status').textContent = 'Coordenadas decimales WGS84.';
   $('form-title').textContent = state.editing ? 'Editar ficha' : 'Nueva ficha';
@@ -356,7 +419,23 @@ function collectRecord() {
     visit: values.visit.trim(), point: values.point.trim(), observer: values.observer.trim(), appVersion: APP_VERSION,
     notes: values.notes.trim(), restricted: $('restricted').checked,
     archived: previous?.archived || false, photos: state.photos.slice(), audio: state.audio,
+    ...protocolValues(values, bird),
   };
+}
+
+// Optional protocol fields: only visible, filled values are stored.
+function protocolValues(values, bird) {
+  const result = {};
+  const visible = key => !$(key).disabled && !$(key).closest('[hidden]') && (bird || !BIRD_ONLY.has(key));
+  for (const key of ['protocol', 'startTime', 'complete', ...Object.keys(CONDITIONS), ...CODED_KEYS]) {
+    if (values[key].trim() && visible(key)) result[key] = values[key].trim();
+  }
+  for (const key of ['distanceKm', 'observers', ...Object.keys(AGE_FIELDS)]) {
+    if (values[key] !== '' && visible(key)) result[key] = Number(values[key]);
+  }
+  const ages = Object.keys(AGE_FIELDS).reduce((sum, key) => sum + (result[key] || 0), 0);
+  if (bird && ages && values.count === '') result.count = ages;
+  return result;
 }
 
 async function submit(event) {
@@ -367,11 +446,13 @@ async function submit(event) {
   form.inert = true;
   try {
     const record = collectRecord();
-    const nextDraft = {fields: {route: record.route, team: record.team, visit: record.visit, observer: record.observer}};
-    await saveRecord(state.db, record, state.editing?.revision || 0, nextDraft);
-    applyDraft(null, record.route, record.team, record);
+    const carry = state.editing && state.carry ? state.carry : eventValues(currentDraft().fields);
+    await saveRecord(state.db, record, state.editing?.revision || 0, {fields: carry});
+    state.carry = null;
+    applyDraft(null, carry);
     $('draft-status').textContent = 'Ficha guardada';
-    showMessage('Ficha guardada en este dispositivo.', false, {label: 'Ver mis fichas', run: () => openPanel('fichas')});
+    showMessage('Ficha guardada en este dispositivo.' + (record.restricted ? ' Ubicación reservada.' : ''), false,
+      {label: 'Ver mis fichas', run: () => openPanel('fichas')});
     if (matchMedia('(max-width: 740px)').matches) window.scrollTo(0, 0);
     await refresh();
     drainOutbox();
@@ -411,12 +492,13 @@ function useSuggestion(bird) {
   $('propuesta-id').open = true;
   if (bird.restricted) $('restricted').checked = true;
   chooseKind();
+  autoReserve();
   changed();
   $('name').focus();
 }
 
 function renderComparison() {
-  if (!$('comparison').open || $('kind').value !== 'ave') return;
+  if (!state.comparing || $('kind').value !== 'ave') return;
   const results = $('comparison-results');
   results.replaceChildren();
   const status = $('comparison-status');
@@ -443,6 +525,7 @@ function renderComparison() {
 function edit(record) {
   if (state.busy) return;
   if (state.dirty && !window.confirm('¿Cambiar de ficha y descartar el borrador abierto?')) return;
+  if (!state.editing) state.carry = eventValues(currentDraft().fields);
   const fields = Object.fromEntries(formKeys.map(key => [key, String(record[key] ?? '')]));
   fields.observed = localDate(record.observedAt);
   applyDraft({fields, restricted: record.restricted, photos: record.photos, audio: record.audio, editing: {
@@ -452,22 +535,67 @@ function edit(record) {
   openPanel('registro');
 }
 
+const DELIVERY = {pendiente: 'Sin enviar', en_cola: 'En cola', enviada: 'Enviada'};
+const recordUrls = [];
+
+function tracksDelivery() {
+  return Boolean(activeCampaign || google);
+}
+
+function recordFacts(record) {
+  return [record.count ? record.count + ' ave(s)' : '', DISTANCES[record.distanceBand], ACTIVITIES[record.activity],
+    record.flightDirection && 'hacia ' + record.flightDirection, BREEDING[record.breeding] && 'Reproducción ' + record.breeding,
+    MARKS[record.marked] && record.marked !== 'no' && MARKS[record.marked], SITES[record.siteType], THREATS[record.threat],
+    record.minutes ? record.minutes + ' min' : '', record.audio ? 'Audio' : '',
+    record.restricted ? 'Ubicación reservada' : ''].filter(Boolean).join(' · ');
+}
+
+async function archive(record, archived) {
+  try {
+    await setArchived(state.db, record.uid, archived);
+    await refresh();
+    drainOutbox();
+    if (archived) showMessage('Ficha archivada.', false, {label: 'Deshacer', run: () => archive(record, false)});
+    else showMessage('Ficha recuperada.');
+  } catch (error) { report(error); }
+}
+
 function renderRecords() {
   const root = $('records');
   const showingArchived = $('show-archived').checked;
   const route = $('filter-route').value;
   const search = $('search').value;
+  const delivery = deliveryStates(state.records, state.outbox);
+  const status = $('filter-status').value;
+  $('filter-status').parentElement.hidden = !tracksDelivery();
   const records = state.records.filter(record => record.archived === showingArchived &&
-    (!route || record.route === route) && matches(search, [record.name, record.scientific, record.route, record.team, record.notes,
+    (!route || record.route === route) && (!status || !tracksDelivery() || delivery.get(record.uid) === status) &&
+    matches(search, [record.name, record.scientific, record.route, record.team, record.notes,
       ...Object.keys(ID_FIELDS).map(key => record[key])].join(' ')));
+  for (const url of recordUrls.splice(0)) URL.revokeObjectURL(url);
   root.replaceChildren();
   $('list-summary').textContent = records.length + (records.length === 1 ? ' ficha en esta vista.' : ' fichas en esta vista.');
   for (const record of records) {
     const card = element('article', '', 'card record');
     const header = element('div', '', 'record-top');
     const title = observationTitle(record);
-    header.append(element('h2', title));
-    if (record.kind === 'ave') header.append(element('span', REVIEWS[record.revision_id] || CERTAINTIES[record.certainty], 'tag'));
+    const heading = element('div', '', 'record-heading');
+    if (record.photos.length) {
+      const thumb = element('img', '', 'thumb');
+      thumb.src = URL.createObjectURL(record.photos[0]);
+      thumb.alt = '';
+      recordUrls.push(thumb.src);
+      heading.append(thumb);
+    }
+    heading.append(element('h2', title));
+    header.append(heading);
+    const tags = element('div', '', 'tags');
+    if (record.kind === 'ave') tags.append(element('span', REVIEWS[record.revision_id] || CERTAINTIES[record.certainty], 'tag'));
+    if (tracksDelivery() && !record.archived) {
+      const sent = delivery.get(record.uid);
+      tags.append(element('span', DELIVERY[sent], 'tag delivery ' + sent));
+    }
+    header.append(tags);
     card.append(header);
     if (record.revision_id) {
       const proposal = [record.name, record.scientific].filter(Boolean).join(' · ');
@@ -475,20 +603,14 @@ function renderRecords() {
     } else if (record.scientific && title !== record.scientific) card.append(element('i', record.scientific));
     card.append(element('p', [record.route, record.visit && 'Visita ' + record.visit, record.point && 'Punto ' + record.point,
       record.observer, record.team, displayTime.format(new Date(record.observedAt))].filter(Boolean).join(' · '), 'hint'));
-    const detail = [record.count ? record.count + ' ave(s)' : '', record.minutes ? record.minutes + ' min' : '',
-      record.photos.length ? record.photos.length + ' foto(s)' : '', record.audio ? 'Audio' : '',
-      record.restricted ? 'Ubicación reservada' : ''].filter(Boolean).join(' · ');
+    const detail = recordFacts(record);
     if (detail) card.append(element('p', detail, 'hint'));
     if (record.notes) card.append(element('p', record.notes, 'notes'));
     const actions = element('div', '', 'actions');
-    actions.append(button('Editar y ver evidencia', () => edit(record)));
-    actions.append(button(record.archived ? 'Recuperar' : 'Archivar', async () => {
-      try {
-        await setArchived(state.db, record.uid, !record.archived);
-        await refresh();
-        drainOutbox();
-      } catch (error) { report(error); }
-    }));
+    actions.append(button(record.photos.length || record.audio ? 'Editar y ver evidencia' : 'Editar', () => edit(record)));
+    const toggle = button(record.archived ? 'Recuperar' : 'Archivar', () => archive(record, !record.archived));
+    toggle.className = 'btn quiet';
+    actions.append(toggle);
     card.append(actions);
     root.append(card);
   }
@@ -556,8 +678,7 @@ async function updateSharedMap() {
   }
 }
 
-function exportSelection(records, forDrive = false, outbox = state.outbox) {
-  const route = $('export-route').value;
+function exportSelection(records, forDrive = false, outbox = state.outbox, route = $('export-route').value) {
   const inRoute = record => !route || record.route === route;
   if (forDrive && activeCampaign) {
     // Campaign packages carry reserved records with generalized coordinates, and archived
@@ -572,17 +693,35 @@ function exportSelection(records, forDrive = false, outbox = state.outbox) {
   return {route, selected, omitted: eligible.length - selected.length};
 }
 
+function renderPending() {
+  const pending = unsentRecords(exportSelection(state.records, true, state.outbox, '').selected, state.outbox)
+    .filter(record => !record.archived).length;
+  const badge = $('pending-count');
+  badge.textContent = pending;
+  badge.hidden = !tracksDelivery() || !pending;
+  badge.setAttribute('aria-label', pending + ' fichas sin enviar');
+  return pending;
+}
+
 function renderExport() {
+  renderPending();
   const {selected, omitted} = exportSelection(state.records);
   const forDrive = exportSelection(state.records, true).selected;
+  const toSend = unsentRecords(forDrive, state.outbox).length;
+  const queued = state.outbox.filter(row => row.blob).length;
+  $('sync-summary').textContent = !tracksDelivery() ? 'Este cuaderno no está conectado a una campaña.'
+    : toSend ? toSend + (toSend === 1 ? ' ficha por enviar.' : ' fichas por enviar.')
+    : queued ? 'Fichas en cola: se enviarán al tener conexión.' : 'Todo enviado.';
+  $('sync-summary').classList.toggle('done', tracksDelivery() && !toSend && !queued);
+  $('queue-drive').textContent = toSend ? 'Enviar ' + toSend + (toSend === 1 ? ' ficha' : ' fichas') : 'Enviar fichas pendientes';
   const missingHistory = state.outbox.some(row => !row.versions && (row.blob || activeCampaign));
   $('export-count').textContent = selected.length + ' ficha(s) en la descarga.' +
     (missingHistory ? ' Se comprobará el historial al sincronizar.' :
       ' Para sincronizar: ' + unsentRecords(forDrive, state.outbox).length + '.') +
     (omitted ? ' ' + omitted + ' reservada(s) fuera de la descarga.' : '') +
     (activeCampaign && forDrive.some(record => record.restricted) ? ' Las reservadas se sincronizan con coordenadas generalizadas a unos 1,1 km.' : '');
-  $('export-zip').disabled = $('queue-drive').disabled = state.busy || !selected.length;
-  if (activeCampaign && !exportSelection(state.records, true).selected.length) $('queue-drive').disabled = true;
+  $('export-zip').disabled = state.busy || !selected.length;
+  $('queue-drive').disabled = state.busy || !toSend;
 }
 
 async function refreshOutbox() {
@@ -821,10 +960,12 @@ async function protectStorage() {
       ? 'Almacenamiento protegido: el navegador no borrará las fichas por falta de espacio.'
       : 'Almacenamiento sin protección: instala la app y descarga respaldos con frecuencia.') +
       (quota ? ' Usado ' + mb(usage) + ' de ' + mb(quota) + '.' : '');
-    if ((!persisted || (quota && free < 200 * MIB_BYTES)) && !sessionStorage.getItem('estrato-aves:aviso-espacio')) {
+    const lowSpace = quota && free < 200 * MIB_BYTES;
+    // Warn only when there is something to lose, and only once per session.
+    if ((lowSpace || (!persisted && state.records.length)) && !sessionStorage.getItem('estrato-aves:aviso-espacio')) {
       sessionStorage.setItem('estrato-aves:aviso-espacio', '1');
-      showMessage(persisted ? 'Queda poco espacio para fichas (' + mb(free) + '). Sincroniza o descarga un respaldo.'
-        : 'El navegador no protegió el almacenamiento de las fichas. Instala Estrato Aves y descarga un respaldo al volver de cada salida.', true);
+      showMessage(lowSpace ? 'Queda poco espacio para fichas (' + mb(free) + '). Envía las fichas o descarga un respaldo.'
+        : 'Consejo: instala Estrato Aves en la pantalla de inicio y descarga un respaldo al volver de cada salida.', Boolean(lowSpace));
     }
   } catch { target.textContent = 'No se pudo comprobar el almacenamiento.'; }
 }
@@ -897,6 +1038,7 @@ async function start() {
     setBusy(false);
     form.inert = false;
     openPanel(location.hash.slice(1) || 'registro', false);
+    protectStorage();
   } catch (error) { report(error); }
 }
 
@@ -941,10 +1083,16 @@ form.addEventListener('invalid', event => {
   if (details) details.open = true;
 }, true);
 form.addEventListener('input', event => {
-  if (!formKeys.includes(event.target.id) && event.target.id !== 'restricted') return;
-  if (event.target.id === 'observed') showFieldDate();
-  if (['kind', 'detection', 'revision_id'].includes(event.target.id)) chooseKind();
-  if (['kind', 'detection', 'silueta', 'plumaje', 'conducta', 'voz', 'timbre'].includes(event.target.id)) renderComparison();
+  const id = event.target.id;
+  if (!formKeys.includes(id) && id !== 'restricted') return;
+  if (id === 'observed') showFieldDate();
+  if (['kind', 'detection', 'revision_id', 'protocol', 'activity', 'marked', ...Object.keys(CONDITIONS)].includes(id)) chooseKind();
+  else if (EVENT_KEYS.includes(id)) showEventSummary();
+  if (['kind', 'detection', 'silueta', 'plumaje', 'conducta', 'voz', 'timbre'].includes(id)) renderComparison();
+  if (id === 'name') {
+    const bird = guia.find(entry => normalize(entry.name) === normalize($('name').value));
+    if (bird && !$('scientific').value) $('scientific').value = bird.scientific;
+  }
   if (['lat', 'lon'].includes(event.target.id)) {
     stopGPS();
     for (const key of ['accuracy', 'altitude', 'altitudeAccuracy', 'gpsSamples']) $(key).value = '';
@@ -952,12 +1100,48 @@ form.addEventListener('input', event => {
     $('gps-status').textContent = 'Coordenadas escritas a mano.';
     $('gps-status').classList.remove('warn');
   }
-  if (['name', 'scientific'].includes(event.target.id) && !$('restricted').checked && isSensitiveName($('name').value, $('scientific').value)) {
-    $('restricted').checked = true;
-    showMessage('Marqué la ubicación como reservada porque la especie es sensible. Puedes desmarcarla si no corresponde.');
-  }
+  if (['kind', 'name', 'scientific', 'siteType', 'breeding', 'marked', 'threat'].includes(id)) autoReserve();
+  else if (id === 'restricted') showSensitivity();
   changed();
 });
+
+// Reserve the location when the record reveals a sensitive species, site, individual or conflict.
+function autoReserve() {
+  const reason = showSensitivity();
+  if (!reason || $('restricted').checked) return;
+  $('restricted').checked = true;
+  showMessage('Marqué la ubicación como reservada porque ' + reason + '. Puedes desmarcarla si no corresponde.');
+}
+$('compare').addEventListener('click', () => {
+  state.comparing = true;
+  renderComparison();
+});
+$('new-event').addEventListener('click', () => {
+  if (state.busy || state.editing) {
+    showMessage('Termina o sal de la edición antes de empezar una nueva salida.', true);
+    return;
+  }
+  for (const key of EVENT_KEYS) if (!['observer', 'team', 'route'].includes(key)) $(key).value = '';
+  $('point').value = '';
+  const now = new Date();
+  $('startTime').value = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  $('event-details').open = true;
+  chooseKind();
+  changed();
+  $('protocol').focus();
+  showMessage('Nueva salida: revisa el recorrido, el protocolo y las condiciones. Se aplicarán a las fichas siguientes.');
+});
+function fillVocabularies() {
+  const groups = new Map();
+  for (const [code, [category, label]] of Object.entries(BREEDING)) {
+    if (!groups.has(category)) groups.set(category, document.createElement('optgroup'));
+    groups.get(category).label = category;
+    groups.get(category).append(new Option(code + ' · ' + label, code));
+  }
+  $('breeding').append(...groups.values());
+  $('species-list').replaceChildren(...guia.map(bird => new Option(bird.scientific, bird.name)));
+}
+fillVocabularies();
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
 async function keepAudio(file) {
@@ -1040,15 +1224,32 @@ async function attachAudio(event) {
 for (const id of ['audio', 'audio-file']) $(id).addEventListener('change', attachAudio);
 $('cancel-edit').addEventListener('click', () => {
   if (state.dirty && !window.confirm('¿Salir y descartar los cambios del borrador?')) return;
-  applyDraft(null, $('route').value, $('team').value);
+  applyDraft(null, state.carry || eventValues(currentDraft().fields));
+  state.carry = null;
   storeDraft().catch(report);
   openPanel('fichas');
 });
-for (const id of ['search', 'filter-route', 'show-archived']) $(id).addEventListener('input', renderRecords);
+for (const id of ['search', 'filter-route', 'filter-status', 'show-archived']) $(id).addEventListener('input', renderRecords);
 for (const id of ['export-route', 'include-restricted']) $(id).addEventListener('input', renderExport);
 $('export-zip').addEventListener('click', () => runExport('zip'));
 $('queue-drive').addEventListener('click', () => runExport('drive'));
 $('map-refresh').addEventListener('click', updateSharedMap);
+$('map-locate').addEventListener('click', () => {
+  if (!navigator.geolocation || !window.isSecureContext) {
+    $('map-status').textContent = 'La ubicación del teléfono no está disponible en esta página.';
+    return;
+  }
+  $('map-locate').disabled = true;
+  $('map-status').textContent = 'Buscando tu ubicación…';
+  navigator.geolocation.getCurrentPosition(({coords}) => {
+    $('map-locate').disabled = false;
+    map?.locate(coords.latitude, coords.longitude, coords.accuracy);
+    $('map-status').textContent = 'Tu ubicación, con precisión de ' + Math.round(coords.accuracy) + ' m. No se guarda.';
+  }, error => {
+    $('map-locate').disabled = false;
+    $('map-status').textContent = error.code === 1 ? 'Permite la ubicación en el navegador para verte en el mapa.' : 'No se obtuvo la ubicación. Prueba con cielo abierto.';
+  }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 30000});
+});
 $('export-backup').addEventListener('click', () => runExport('json'));
 $('load-example').addEventListener('click', () => restore(null, true));
 $('import-backup').addEventListener('change', event => {
@@ -1093,14 +1294,14 @@ async function openNotebook() {
     $('campaign-locality').hidden = false;
     $('campaign-plate').hidden = false;
     $('comparison').hidden = false;
-    $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos escritos y seleccionados en este dispositivo.';
-    $('comparison').addEventListener('toggle', renderComparison);
+    $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos que escribiste.';
   }
   if (activeCampaign) {
     $('map-refresh').hidden = true;
-    $('restricted-help').textContent = 'Úsala para nidos, dormideros u otros sitios delicados. Al sincronizar, Drive recibe la ficha con coordenadas generalizadas a unos 1,1 km. La ubicación exacta queda en este dispositivo, en el respaldo y en la descarga manual. Si la ficha ya se había compartido, la versión generalizada reemplaza a la exacta en QGIS, pero el paquete anterior sigue en Drive hasta que la persona propietaria lo borre.';
+    $('restricted-help').textContent = 'Úsala para nidos, dormideros, aves marcadas, conflictos con personas u otros sitios delicados. Al enviar, la campaña recibe la ficha con coordenadas generalizadas a unos 1,1 km. La ubicación exacta queda en este dispositivo y en el respaldo.';
     $('map-source').parentElement.hidden = true;
-    $('drive-help').textContent = 'Sincronizar envía las fichas nuevas o editadas de los recorridos seleccionados. Las reservadas viajan con coordenadas generalizadas y las archivadas se retiran de QGIS. La descarga manual incluye las coordenadas exactas.';
+    $('map-source').closest('.map-filters').classList.add('single');
+    $('drive-help').textContent = 'Se envían las fichas nuevas o editadas. Las de ubicación reservada viajan con coordenadas generalizadas a unos 1,1 km y las archivadas se retiran de QGIS. Sin señal, quedan en cola y se envían solas al volver la conexión.';
   }
   await start();
 }
@@ -1128,7 +1329,6 @@ setupCampaigns({
 });
 showNetwork();
 prepareOffline();
-protectStorage();
 if (activeCampaign || legacyOpen) {
   setupInvitation();
   openNotebook();

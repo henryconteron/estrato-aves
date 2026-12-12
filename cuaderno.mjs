@@ -1,5 +1,5 @@
 const DB_NAME = 'estrato-aves';
-export const APP_VERSION = '0.15.0';
+export const APP_VERSION = '0.16.0';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';
@@ -26,7 +26,7 @@ export const MEDIA_TYPES = {
   ogg: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', aac: 'audio/aac',
 };
 export const KINDS = {
-  ave: 'Ave registrada', habitat: 'Hábitat o posible amenaza', sin_deteccion: 'Parada sin detección',
+  ave: 'Ave registrada', habitat: 'Hábitat o amenaza', sin_deteccion: 'Parada sin detección',
 };
 export const CERTAINTIES = {por_revisar: 'Por revisar', probable: 'Probable', segura: 'Segura según quien observó', confirmada: 'Confirmada en la ficha anterior'};
 export const REVIEWS = {grupo: 'Identificada hasta grupo o género', especie: 'Identificada hasta especie', inconclusa: 'Evidencia insuficiente'};
@@ -43,6 +43,7 @@ export function identificationFields(record) {
 }
 
 export function observationTitle(record) {
+  if (record.kind === 'habitat' && THREATS[record.threat]) return THREATS[record.threat];
   if (record.kind !== 'ave') return KINDS[record.kind];
   if (record.revision_id === 'inconclusa') return 'Ave sin identificar';
   return record.taxon_revisado || record.name || record.scientific || 'Ave sin identificar';
@@ -59,6 +60,82 @@ export function isSensitiveName(...texts) {
   const text = texts.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   return SENSITIVE_NAMES.some(pattern => pattern.test(text));
 }
+// Sampling event and detection vocabularies added in 0.16.0. Sources: Ralph et al. 1995 (point counts),
+// eBird protocols and breeding codes, the national Andean condor count form (visibility, rain, fog and
+// cloud on a 1-3 scale) and the FCAE 2027 rules on sensitive data. Every field is optional.
+export const PROTOCOLS = {
+  punto: 'Conteo en punto fijo', recorrido: 'Recorrido o transecto',
+  mirador: 'Vigilancia desde mirador o dormidero', incidental: 'Registro ocasional',
+};
+export const CONDITIONS = {
+  visibility: ['Visibilidad', {3: 'Excelente', 2: 'Media', 1: 'Mala'}],
+  rain: ['Lluvia', {3: 'Sin lluvia', 2: 'Llovizna o moderada', 1: 'Fuerte'}],
+  fog: ['Neblina', {3: 'Sin neblina', 2: 'Moderada', 1: 'Densa'}],
+  clouds: ['Nubosidad', {3: 'Despejado (0 %)', 2: 'Parcial (cerca de 50 %)', 1: 'Cubierto (100 %)'}],
+  wind: ['Viento', {0: 'Calma, el humo sube recto', 1: 'Leve, se mueven las hojas', 2: 'Moderado, se mueven ramas pequeñas', 3: 'Fuerte, se mueven ramas grandes'}],
+  noise: ['Ruido', {0: 'Bajo', 1: 'Medio', 2: 'Alto, tapa cantos'}],
+};
+export const EVENT_FIELDS = {
+  protocol: ['Protocolo', PROTOCOLS], startTime: ['Hora de inicio', null], distanceKm: ['Distancia recorrida (km)', null],
+  observers: ['Número de observadores', null], complete: ['Lista completa', {si: 'Sí, anoté todas las especies', no: 'No, solo algunas'}],
+  ...CONDITIONS,
+};
+export const DISTANCES = {lt25: 'Menos de 25 m', d25_50: '25 a 50 m', d50_100: '50 a 100 m', gt100: 'Más de 100 m', sobrevuelo: 'Sobrevuelo'};
+export const COUNT_WINDOWS = {m0_3: 'Minutos 0 a 3', m3_5: 'Minutos 3 a 5', m5_10: 'Minutos 5 a 10', m10: 'Después del minuto 10'};
+export const ACTIVITIES = {
+  posada: 'Posada', planeo: 'Planeando o en térmica', vuelo: 'Vuelo activo', caza: 'Cazando o buscando alimento',
+  alimentacion: 'Comiendo', vocalizando: 'Cantando o llamando', interaccion: 'Interacción o persecución con otras aves',
+};
+export const FLYING = new Set(['planeo', 'vuelo', 'caza']);
+export const DIRECTIONS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+export const HEIGHTS = {bajo_dosel: 'Bajo el dosel', dosel: 'A la altura del dosel', sobre_dosel: 'Sobre el dosel, menos de 100 m', alto: 'Más de 100 m sobre el terreno'};
+export const SEXES = {macho: 'Macho', hembra: 'Hembra', ambos: 'Machos y hembras', nd: 'No determinado'};
+export const AGE_FIELDS = {adults: 'Adultos', subadults: 'Subadultos o inmaduros', juveniles: 'Juveniles', unknownAge: 'Edad no determinada'};
+// eBird breeding and behavior codes, from the lowest to the highest category of evidence.
+export const BREEDING = {
+  F: ['Observada', 'Sobrevuelo'],
+  H: ['Posible', 'En hábitat apropiado'], S: ['Posible', 'Canto en hábitat apropiado'],
+  S7: ['Probable', 'Canto en el mismo sitio 7 días o más'], M: ['Probable', 'Varios individuos cantando'],
+  P: ['Probable', 'Pareja en hábitat apropiado'], T: ['Probable', 'Defensa de territorio'],
+  C: ['Probable', 'Cortejo, exhibición o cópula'], N: ['Probable', 'Visita a un posible sitio de nido'],
+  A: ['Probable', 'Conducta agitada o de alarma'], B: ['Probable', 'Construcción de nido (reyezuelos y carpinteros)'],
+  PE: ['Probable', 'Parche de incubación o huevo en el oviducto'],
+  CN: ['Confirmada', 'Lleva material de nido'], NB: ['Confirmada', 'Construye nido'],
+  DD: ['Confirmada', 'Distracción o ala rota fingida'], UN: ['Confirmada', 'Nido usado o cáscaras'],
+  ON: ['Confirmada', 'Nido ocupado'], CF: ['Confirmada', 'Lleva alimento'], FY: ['Confirmada', 'Alimenta a pichones'],
+  FS: ['Confirmada', 'Lleva saco fecal'], FL: ['Confirmada', 'Volantón recién salido del nido'],
+  NE: ['Confirmada', 'Nido con huevos'], NY: ['Confirmada', 'Nido con pichones'],
+};
+// Codes that reveal a nest or its immediate surroundings.
+const NEST_CODES = new Set(['N', 'B', 'CN', 'NB', 'DD', 'UN', 'ON', 'FY', 'FS', 'NE', 'NY']);
+export const MARKS = {no: 'Sin marca visible', marca_alar: 'Marca alar', transmisor: 'Transmisor GPS o antena', anillo: 'Anillo', otra: 'Otra marca'};
+export const SITES = {nido: 'Nido', dormidero: 'Dormidero', posadero: 'Posadero habitual', comedero: 'Comedero o carroña', mirador: 'Mirador o punto de observación'};
+export const THREATS = {
+  tala: 'Tala o pérdida de bosque', quema: 'Quema o incendio', caceria: 'Cacería', persecucion: 'Ave herida, capturada o muerta por personas',
+  envenenamiento: 'Cebo o animal envenenado', conflicto: 'Reporte de ataque a animales domésticos', tendido: 'Tendido eléctrico o choque',
+  perros: 'Perros sueltos', mineria: 'Minería', vias: 'Vía o maquinaria', otra: 'Otra amenaza',
+};
+// The FCAE 2027 rules (sec. 21) protect active nests, roosts, breeding sites, instrumented individuals,
+// and human-wildlife conflict information.
+const SENSITIVE_SITES = new Set(['nido', 'dormidero']);
+const SENSITIVE_THREATS = new Set(['persecucion', 'envenenamiento', 'conflicto']);
+
+export function sensitiveReason(values) {
+  if (isSensitiveName(values.name || '', values.scientific || '')) return 'la especie es sensible';
+  if (SENSITIVE_SITES.has(values.siteType)) return 'la ficha describe un ' + SITES[values.siteType].toLowerCase();
+  if (NEST_CODES.has(values.breeding)) return 'el código de reproducción revela un nido';
+  if (values.marked && values.marked !== 'no') return 'el ave lleva una marca o un transmisor';
+  if (SENSITIVE_THREATS.has(values.threat)) return 'describe un conflicto o persecución';
+  return '';
+}
+
+// Fields that describe one detection or one site, with their allowed values.
+export const DETAIL_FIELDS = {
+  distanceBand: ['Distancia', DISTANCES], countWindow: ['Momento del conteo', COUNT_WINDOWS],
+  activity: ['Actividad', ACTIVITIES], flightDirection: ['Dirección de vuelo', Object.fromEntries(DIRECTIONS.map(d => [d, d]))],
+  flightHeight: ['Altura de vuelo', HEIGHTS], sex: ['Sexo', SEXES], breeding: ['Código de reproducción', BREEDING],
+  marked: ['Marca o transmisor', MARKS], siteType: ['Tipo de sitio', SITES], threat: ['Amenaza o evidencia', THREATS],
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function requested(operation) {
@@ -150,6 +227,14 @@ export function sentVersions(outbox) {
     for (const [uid, revision] of upload.versions || []) versions.set(uid, Math.max(versions.get(uid) || 0, revision));
   }
   return versions;
+}
+
+// Delivery state of each record revision: delivered to Drive, waiting in the offline queue, or not sent yet.
+export function deliveryStates(records, outbox) {
+  const delivered = sentVersions(outbox.filter(row => !row.blob));
+  const queued = sentVersions(outbox.filter(row => row.blob));
+  return new Map(records.map(({uid, revision}) => [uid,
+    revision <= (delivered.get(uid) || 0) ? 'enviada' : revision <= (queued.get(uid) || 0) ? 'en_cola' : 'pendiente']));
 }
 
 export function indexReceipt(db, digest, versions) {
@@ -255,6 +340,32 @@ function optionalNumber(value, min, max, integer = false) {
   return value === null || (Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value)));
 }
 
+function validateProtocol(record) {
+  for (const [key, [label, values]] of Object.entries({...EVENT_FIELDS, ...DETAIL_FIELDS})) {
+    if (record[key] === undefined || !values) continue;
+    if (typeof record[key] !== 'string' || !Object.hasOwn(values, record[key])) throw new Error('Revisa el campo «' + label + '».');
+  }
+  if (record.startTime !== undefined && (typeof record.startTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(record.startTime))) {
+    throw new Error('Escribe la hora de inicio como HH:MM.');
+  }
+  if ((record.distanceKm !== undefined && !optionalNumber(record.distanceKm, 0, 500)) ||
+      (record.observers !== undefined && !optionalNumber(record.observers, 1, 100, true))) {
+    throw new Error('Revisa la distancia recorrida y el número de observadores.');
+  }
+  if (record.markCode !== undefined && (typeof record.markCode !== 'string' || record.markCode.length > 40)) {
+    throw new Error('El código de la marca admite hasta 40 caracteres.');
+  }
+  let ages = 0;
+  for (const [key, label] of Object.entries(AGE_FIELDS)) {
+    if (record[key] === undefined) continue;
+    if (!optionalNumber(record[key], 0, 99999, true)) throw new Error('Revisa el número de ' + label.toLowerCase() + '.');
+    ages += record[key] || 0;
+  }
+  if (ages && Number.isFinite(record.count) && ages > record.count) {
+    throw new Error('La suma por edades (' + ages + ') supera el número de aves (' + record.count + ').');
+  }
+}
+
 export function validateRecord(record) {
   if (!record || !UUID.test(record.uid) || !Object.hasOwn(KINDS, record.kind) ||
       !Number.isSafeInteger(record.revision) || record.revision < 1 ||
@@ -291,6 +402,7 @@ export function validateRecord(record) {
   if (!optionalNumber(record.minutes, 1, 1440, true) || !optionalNumber(record.count, 1, 99999, true)) {
     throw new Error('Revisa los minutos en el punto y el número de aves.');
   }
+  validateProtocol(record);
   if (record.kind === 'ave') {
     for (const [key, [label, max]] of Object.entries(ID_FIELDS)) {
       if (record[key] !== undefined && (typeof record[key] !== 'string' || record[key].length > max)) {
