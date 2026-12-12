@@ -1,6 +1,7 @@
 """The QGIS reader accepts packages built by the app, including 0.15.0 and 0.16.0 fields."""
 
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -32,7 +33,8 @@ class PaqueteTest(unittest.TestCase):
         with ZipFile(BytesIO(data)) as package:
             rows, media = paquete.read_features(package)
             manifest = json.loads(package.read("estrato-aves.json"))
-        self.assertEqual(manifest["app"], "0.16.0")
+        version = re.search(r"APP_VERSION = '([^']+)'", (ROOT / "cuaderno.mjs").read_text(encoding="utf-8")).group(1)
+        self.assertEqual(manifest["app"], version)
         props = {p["uid"]: p for _, p in rows}
         first = rows[0][1]
         self.assertEqual(first["visita"], "V1")
