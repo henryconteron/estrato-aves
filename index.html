@@ -95,7 +95,7 @@
       </div>
       <details class="ident-details">
         <summary>Datos de este dispositivo</summary>
-        <p class="hint">Estrato Aves · versión 0.16.1</p>
+        <p class="hint">Estrato Aves · versión 0.17.0</p>
         <p id="storage-status" class="hint" role="status"></p>
         <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
         <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
@@ -169,7 +169,7 @@
           <h2 id="observacion-titulo" tabindex="-1" class="sheet-heading"><span class="symbol" aria-hidden="true">edit_note</span>Observación</h2>
           <div class="row">
             <div><label for="kind">Tipo de ficha</label>
-              <select id="kind" name="kind">
+              <select id="kind" name="kind" data-chips>
                 <option value="ave">Ave registrada</option>
                 <option value="habitat">Hábitat o amenaza</option>
                 <option value="sin_deteccion">Parada sin detección</option>
@@ -184,12 +184,12 @@
             <legend class="visually-hidden">Ave registrada</legend>
             <div class="row">
               <div><label for="detection">Detección</label>
-                <select id="detection" name="detection" required><option value="">Elige</option><option value="visual">Vista</option><option value="auditiva">Oída</option><option value="visual_y_auditiva">Vista y oída</option></select></div>
+                <select id="detection" name="detection" required data-chips><option value="">Elige</option><option value="visual">Vista</option><option value="auditiva">Oída</option><option value="visual_y_auditiva">Vista y oída</option></select></div>
               <div><label for="count">Número de aves</label><input id="count" name="count" type="number" min="1" max="99999" step="1" inputmode="numeric" placeholder="Si lo sabes"></div>
             </div>
             <div class="row">
               <div><label for="name">Especie o grupo</label><input id="name" name="name" maxlength="120" list="species-list" placeholder="Ej. Rapaz sin identificar"><datalist id="species-list"></datalist></div>
-              <div><label for="certainty">Confianza</label><select id="certainty" name="certainty"><option value="por_revisar">Por revisar</option><option value="probable">Probable</option><option value="segura">Segura</option><option value="confirmada" id="legacy-certainty" hidden disabled>Confirmada en la ficha anterior</option></select></div>
+              <div><label for="certainty">Confianza</label><select id="certainty" name="certainty" data-chips><option value="por_revisar">Por revisar</option><option value="probable">Probable</option><option value="segura">Segura</option><option value="confirmada" id="legacy-certainty" hidden disabled>Confirmada en la ficha anterior</option></select></div>
             </div>
             <div class="row">
               <div><label for="distanceBand">Distancia</label><select id="distanceBand" name="distanceBand"><option value="">Sin indicar</option><option value="lt25">Menos de 25 m</option><option value="d25_50">25 a 50 m</option><option value="d50_100">50 a 100 m</option><option value="gt100">Más de 100 m</option><option value="sobrevuelo">Sobrevuelo</option></select></div>
@@ -299,11 +299,16 @@
     </section>
     <section id="fichas" data-view hidden>
       <div class="intro"><h1>Mis fichas</h1><p id="list-summary"></p></div>
-      <div class="filter card">
-        <div><label for="search">Buscar</label><input id="search" type="search" placeholder="Especie, recorrido o rasgos"></div>
-        <div><label for="filter-route">Recorrido</label><select id="filter-route"></select></div>
-        <div><label for="filter-status">Envío</label><select id="filter-status"><option value="">Todas</option><option value="pendiente">Sin enviar</option><option value="en_cola">En cola</option><option value="enviada">Enviadas</option></select></div>
-        <label class="check"><input id="show-archived" type="checkbox"> Ver fichas archivadas</label>
+      <div class="filter-bar">
+        <label for="search" class="visually-hidden">Buscar</label><input id="search" type="search" placeholder="Buscar especie, recorrido o rasgos">
+        <details class="filters">
+          <summary>Filtros</summary>
+          <div class="filter card">
+            <div><label for="filter-route">Recorrido</label><select id="filter-route"></select></div>
+            <div><label for="filter-status">Envío</label><select id="filter-status"><option value="">Todas</option><option value="pendiente">Sin enviar</option><option value="en_cola">En cola</option><option value="enviada">Enviadas</option></select></div>
+            <label class="check"><input id="show-archived" type="checkbox"> Ver fichas archivadas</label>
+          </div>
+        </details>
       </div>
       <div id="records" class="records"></div>
     </section>

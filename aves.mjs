@@ -245,6 +245,7 @@ function applyDraft(draft, carry = {}) {
   $('cancel-edit').hidden = !state.editing;
   $('draft-status').textContent = state.dirty ? 'Borrador recuperado' : 'En este dispositivo';
   chooseKind();
+  paintChips();
   renderMedia();
   if (!state.editing && !$('lat').value) autoStartGPS();
 }
@@ -492,6 +493,7 @@ function useSuggestion(bird) {
   $('propuesta-id').open = true;
   if (bird.restricted) $('restricted').checked = true;
   chooseKind();
+  paintChips();
   autoReserve();
   changed();
   $('name').focus();
@@ -614,7 +616,13 @@ function renderRecords() {
     card.append(actions);
     root.append(card);
   }
-  if (!records.length) root.append(element('p', 'No hay fichas que coincidan.', 'hint'));
+  if (!records.length) {
+    const empty = element('div', '', 'empty-state');
+    const filtered = search || route || status || showingArchived;
+    empty.append(element('p', filtered ? 'No hay fichas que coincidan con la búsqueda.' : 'Aún no hay fichas en este cuaderno.'));
+    if (!filtered) empty.append(button('Registrar la primera ficha', () => openPanel('registro')));
+    root.append(empty);
+  }
 }
 
 function setRoutes(select, routes) {
@@ -1081,6 +1089,7 @@ form.addEventListener('submit', submit);
 form.addEventListener('invalid', event => {
   const details = event.target.closest('details');
   if (details) details.open = true;
+  if (event.target.hasAttribute('data-chips')) event.target.nextElementSibling?.scrollIntoView({block: 'center'});
 }, true);
 form.addEventListener('input', event => {
   const id = event.target.id;
@@ -1142,6 +1151,40 @@ function fillVocabularies() {
   $('species-list').replaceChildren(...guia.map(bird => new Option(bird.scientific, bird.name)));
 }
 fillVocabularies();
+
+// Short option lists become tappable chips; the select stays as the form value and fires the same events.
+function mountChips(select) {
+  const group = element('div', '', 'chips');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-labelledby', select.id + '-label');
+  select.labels[0].id = select.id + '-label';
+  select.classList.add('visually-hidden');
+  select.tabIndex = -1;
+  select.after(group);
+  const paint = () => {
+    group.replaceChildren();
+    for (const option of select.options) {
+      if (!option.value || option.hidden || option.disabled) continue;
+      const chip = element('button', option.textContent, 'chip');
+      chip.type = 'button';
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', String(select.value === option.value));
+      chip.disabled = select.disabled;
+      chip.addEventListener('click', () => {
+        select.value = option.value;
+        select.dispatchEvent(new Event('input', {bubbles: true}));
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        paint();
+      });
+      group.append(chip);
+    }
+  };
+  paint();
+  select.addEventListener('input', paint);
+  return paint;
+}
+const chipPainters = [...document.querySelectorAll('select[data-chips]')].map(mountChips);
+const paintChips = () => chipPainters.forEach(paint => paint());
 $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
 async function keepAudio(file) {
