@@ -1307,6 +1307,8 @@ async function openNotebook() {
 }
 setupCampaigns({
   openPanel,
+  pendingCount: () => state.db ? [...deliveryStates(state.records.filter(record => !record.archived), state.outbox).values()]
+    .filter(sent => sent !== 'enviada').length : 0,
   firstBook: openNotebook,
   retry: drainOutbox,
   eraseLocal: async (keys, onBlocked) => {
