@@ -37,7 +37,11 @@ class PaqueteTest(unittest.TestCase):
         self.assertEqual(manifest["app"], version)
         props = {p["uid"]: p for _, p in rows}
         first = rows[0][1]
-        self.assertEqual(first["visita"], "V1")
+        self.assertEqual(first["visita"], "")
+        self.assertEqual(first["recorrido"], "Sitio reservado")
+        for field in ("punto", "observador", "codigo_marca", "foto_1", "audio"):
+            self.assertEqual(first[field], "")
+        self.assertFalse(any(first["uid"] in name for name in media))
         self.assertTrue(first["coordenada_generalizada"])
         self.assertEqual(rows[0][0][1], round(rows[0][0][1], 2))
         self.assertTrue(any(p["archivada"] for p in props.values()))
@@ -47,6 +51,18 @@ class PaqueteTest(unittest.TestCase):
         self.assertEqual(rows[2][1]["protocolo"], "")
         self.assertIsNone(rows[2][1]["adultos"])
         self.assertTrue(all(name.split("/")[1].split("_")[0].split(".")[0] in props for name in media))
+
+    def test_paquete_local_conserva_protocolo_y_datos_reservados(self):
+        script = SCRIPT.replace("shared: true", "shared: false")
+        data = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, check=True).stdout
+        with ZipFile(BytesIO(data)) as package:
+            rows, _ = paquete.read_features(package)
+        first = rows[0][1]
+        self.assertEqual(first["visita"], "V1")
+        self.assertEqual(first["punto"], "P03")
+        self.assertEqual(first["codigo_marca"], "Antena dorsal")
+        self.assertFalse(first["coordenada_generalizada"])
+        self.assertTrue(first["reservado"])
 
     def test_rechaza_origen_desconocido(self):
         data = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], cwd=ROOT, capture_output=True, check=True).stdout

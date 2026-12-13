@@ -55,6 +55,11 @@ test('el paquete compartido generaliza las reservadas y retira las archivadas si
   const view = sharedView(reserved);
   assert.equal(view.lat, Number((-0.6543219).toFixed(GENERALIZED_DECIMALS)));
   assert.equal(view.accuracy, null);
+  assert.ok(view.observedAt.endsWith('T12:00:00.000Z'));
+  assert.ok(view.updatedAt.endsWith('T12:00:00.000Z'));
+  assert.equal(sharedView({...reserved, restricted:false, name:'Ave', scientific:'', notes:'',
+    taxon_revisado:'', comparacion:'', identification:'', fundamento:'', observedAt:'2026-12-13T01:11:00.000Z'}).observedAt,
+    '2026-12-13T01:11:00.000Z');
   assert.equal(view.altitude, 1800);
   const {features} = await geojson(await makeGpsPackage([reserved, archived, {...records[2], restricted: false}], 'R', {shared: true}));
   const byId = new Map(features.map(f => [f.id, f.properties]));
@@ -89,6 +94,10 @@ test('la ficha 0.16.0 acepta datos de la salida y de la detección y rechaza có
 
 test('la reserva automática sigue la sección 21 de las bases de FCAE', () => {
   assert.match(sensitiveReason({name: 'Cóndor andino'}), /especie/);
+  assert.match(sensitiveReason({comparacion:'Posible águila andina'}), /especie/);
+  assert.match(sensitiveReason({notes:'Dos cóndores'}), /especie/);
+  assert.match(sensitiveReason({taxon_revisado: 'Spizaetus isidori'}), /especie/);
+  assert.match(sensitiveReason({taxon_revisado: 'Águila andina'}), /especie/);
   assert.match(sensitiveReason({siteType: 'dormidero'}), /dormidero/);
   assert.match(sensitiveReason({breeding: 'ON'}), /nido/);
   assert.match(sensitiveReason({marked: 'transmisor'}), /marca|transmisor/);

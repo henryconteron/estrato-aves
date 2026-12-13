@@ -24,10 +24,18 @@ Al sincronizar sin señal, la app prepara la salida con las fichas pendientes de
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 
-En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.8.0 ofrece dos opciones:
+En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.10.1 ofrece dos opciones.
 
 - **Conectar con Google…** abre el navegador de la misma computadora. Conecta una cuenta con acceso, elige la carpeta de la campaña y pulsa **Traer fichas a QGIS**. Si el navegador pide permiso de red local, permite la conexión con QGIS. Google gestiona el inicio de sesión. El complemento recibe los paquetes y conserva una copia local con sus fotos y audios. Vuelve a sincronizar para recibir las siguientes salidas.
 - **Usar carpeta local…** lee la campaña desde Drive para escritorio. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto.
+
+## Trabajo de campo · 0.17.2
+
+Espera a que la cabecera muestre **Listo sin conexión**. Guarda una ficha y abre **Enviar**. Elige el recorrido y toca **Poner en cola** sin señal o **Enviar** con Drive conectado. Si editas una ficha en cola, repite el envío para incluir la nueva versión. Al reabrir o caducar la sesión, conecta la misma cuenta de Google. La cola compara cada revisión con el cuaderno y Drive antes de transferirla.
+
+Los sitios reservados llegan a la campaña con ubicación aproximada y hora sustituida por las 12:00 UTC, sin nombres, texto libre ni archivos multimedia. Guarda el respaldo privado con los originales. Para un análisis autorizado en QGIS, descarga el ZIP marcando **Incluir fichas de ubicación reservada** y usa una carpeta de trabajo privada distinta de la campaña compartida. Los datos completos y los resúmenes pueden tener el mismo código y revisión.
+
+Cada ficha debe tener un solo dispositivo de edición. Si recuperas una copia en otro teléfono, verifica las revisiones y gestiona los retiros desde el dispositivo de origen. La cuadrícula aproximada no garantiza anonimato. Evita subir cualquier registro que permita inferir un sitio sensible. Una edición no puede retirar un paquete que ya salió del dispositivo. Archivar y enviar oculta la ficha en la capa consolidada tras actualizar QGIS. Revisa aparte los permisos y las copias históricas de Drive, las descargas y los respaldos.
 
 ## Novedades de la versión 0.16.0
 
@@ -66,7 +74,7 @@ Fuentes: Ralph, Droege y Sauer (1995), *Managing and monitoring birds using poin
 - Pide al navegador almacenamiento protegido y muestra el espacio usado en **Campañas → Datos de este dispositivo**.
 - Avisa cuando hay una versión nueva y la activa solo cuando la persona toca **Actualizar ahora**.
 - Nuevos campos **Visita**, **Punto** y **Quien observa**. Visita y observador se conservan para la ficha siguiente.
-- El GPS promedia lecturas durante 20 s como máximo, guarda la altitud, marca si la coordenada vino del GPS o se escribió a mano y advierte si la precisión supera 30 m. Empieza solo al abrir una ficha nueva si el permiso ya está concedido.
+- El GPS promedia lecturas durante 20 s como máximo, guarda la altitud, marca si la coordenada vino del GPS o se escribió a mano y advierte si la precisión supera 30 m. Si ya diste permiso, empieza al anotar el primer dato de la observación. La hora se fija en ese momento. Puedes corregirla o usar «Vaciar ficha» antes de empezar otra.
 - Las especies sensibles (águila andina, cóndor) marcan la ubicación como reservada también cuando se escribe el nombre.
 - En campañas, las fichas reservadas se sincronizan con coordenadas generalizadas a dos decimales (unos 1,1 km) y las fichas archivadas viajan como retiro, sin evidencia, para que QGIS las oculte.
 - Cada archivo de Drive lleva en su descripción el código y la revisión de sus fichas: los demás celulares ya no descargan paquetes completos para comparar.

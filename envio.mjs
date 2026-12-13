@@ -7,7 +7,8 @@ async function send(url, options = {}) {
   return result;
 }
 
-export async function deliverPackage(digest, blob) {
-  if (google) return sendGoogle(digest,blob);
+export async function deliverPackage(digest, blob, check = async () => {}) {
+  await check();
+  if (google) return sendGoogle(digest,blob,check);
   return send('./api/drive/paquetes', {method: 'POST', body: blob, headers: {'Content-Type': 'application/zip', 'X-Estrato-SHA256': digest}});
 }

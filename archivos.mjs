@@ -1,4 +1,4 @@
-import {APP_VERSION, MAX_AUDIO, MAX_PHOTOS, MEDIA_TYPES, MIB, identificationFields, validateRecord} from './cuaderno.mjs';
+import {APP_VERSION, MAX_AUDIO, MAX_PHOTOS, MEDIA_TYPES, MIB, identificationFields, validateRecord, sensitiveReason} from './cuaderno.mjs';
 
 const MAX_PACKAGE = 128 * MIB;
 const MAX_BACKUP = 160 * MIB;
@@ -270,15 +270,26 @@ export const GENERALIZED_DECIMALS = 2;
 export const ARCHIVED_NOTE = 'Ficha archivada por quien la registró.';
 const round = (value, decimals) => Number(value.toFixed(decimals));
 
+// Encode only the device calendar date. The fixed noon marker is not an observation time.
+function privateDay(iso) {
+  const date = new Date(iso);
+  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12)).toISOString();
+}
+
 export function sharedView(record) {
-  if (record.archived) {
-    return {...record, lat: round(record.lat, GENERALIZED_DECIMALS), lon: round(record.lon, GENERALIZED_DECIMALS),
-      accuracy: null, altitude: null, altitudeAccuracy: null, notes: ARCHIVED_NOTE, photos: [], audio: null, generalized: true};
-  }
-  if (!record.restricted) return record;
-  return {...record, lat: round(record.lat, GENERALIZED_DECIMALS), lon: round(record.lon, GENERALIZED_DECIMALS),
-    accuracy: null, altitude: typeof record.altitude === 'number' ? Math.round(record.altitude / 100) * 100 : null,
-    altitudeAccuracy: null, generalized: true};
+  if (!record.archived && !record.restricted && !sensitiveReason(record)) return record;
+  // Allowlist structured fields only. Filenames, free text, places, tags, voices and photos can identify a site.
+  const {uid, revision, kind, observedAt, updatedAt, appVersion, archived, count, minutes, detection,
+    protocol, distanceBand, activity, rain, wind, fog, clouds, visibility, noise, coordSource, flightDirection, adults, subadults, juveniles, unknownAge} = record;
+  return {uid, revision, kind, observedAt: privateDay(observedAt), updatedAt: privateDay(updatedAt),
+    appVersion, archived, count, minutes, detection,
+    protocol, distanceBand, activity, rain, wind, fog, clouds, visibility, noise, coordSource, flightDirection, adults, subadults, juveniles, unknownAge,
+    lat: round(record.lat, GENERALIZED_DECIMALS), lon: round(record.lon, GENERALIZED_DECIMALS),
+    accuracy: null, altitude: !archived && Number.isFinite(record.altitude) ? Math.round(record.altitude / 100) * 100 : null,
+    altitudeAccuracy: null, generalized: true, restricted: true, route: archived ? 'Retiro' : 'Sitio reservado',
+    name: '', scientific: '', certainty: kind === 'ave' ? 'por_revisar' : '', identification: '',
+    notes: archived ? ARCHIVED_NOTE : 'Ficha reservada. Las 12:00 UTC sustituyen las horas reales. Consulta el original con la persona responsable.',
+    photos: [], audio: null};
 }
 
 // Package attribute names for the optional protocol fields added in 0.16.0. README maps them to Darwin Core.
@@ -298,7 +309,10 @@ function protocolProperties(record) {
 }
 
 export function makeGpsPackage(records, route, {shared = false} = {}) {
-  if (shared) records = records.map(sharedView);
+  if (shared) {
+    records = records.map(sharedView);
+    if (records.some(row => row.generalized)) route = '';
+  }
   if (!records.length) throw new Error('No hay fichas en esta selección.');
   if (records.length > MAX_RECORDS) throw new Error('El paquete supera 4.000 fichas. Exporta un recorrido por vez.');
   const files = [];

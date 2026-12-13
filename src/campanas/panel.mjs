@@ -32,6 +32,7 @@ export function enableLegacyBook() {
 
 function choose(mode) {
   $('campaign-connection').hidden = false;
+  $('campaign-connection').dataset.mode = mode;
   if (mode !== 'manage') $('campaign-other').open = true;
   $('create-form').hidden = mode !== 'create';
   $('join-form').hidden = mode !== 'join';
@@ -40,8 +41,11 @@ function choose(mode) {
   $('campaign-instructions').textContent = mode === 'create'
     ? 'Conecta la cuenta que será propietaria de la carpeta de la campaña.'
     : mode === 'join' ? 'Conecta el correo invitado y toma una foto del QR o pega la invitación.'
-    : 'Conecta la cuenta de este cuaderno para sincronizar o gestionar la campaña.';
+    : 'Conecta la cuenta que usaste para abrir esta campaña.';
   campaignPanelOpened();
+  if (!$('campanas').hidden && mode !== 'manage') {
+    $('campaign-connection').scrollIntoView({block:'nearest'});
+  }
 }
 
 function renderList() {
@@ -104,7 +108,9 @@ function paint() {
   const open = Boolean(activeCampaign || legacyOpen);
   $('campaign-current').hidden = !open;
   $('campaigns-lead').hidden = open;
-  $('campaigns-title').textContent = open ? 'Campañas' : 'Campañas de campo';
+  $('campaigns-title').textContent = open ? 'Mi campaña' : 'Campañas';
+  $('welcome-label').hidden = open;
+  document.querySelector('.welcome-plate').hidden = open;
   $('campaign-other').classList.toggle('first-use', !open);
   if (open) {
     $('campaign-current-name').textContent = campaignName || localName;
@@ -130,7 +136,7 @@ function paint() {
   $('campaign-account').textContent = connection?.ready ? 'Cuenta conectada · ' + connection.email : '';
 }
 
-export function campaignConnected() {
+export function driveReady() {
   return Boolean(activeCampaign && connection?.ready && connection.account === activeCampaign.account);
 }
 
@@ -164,12 +170,14 @@ export function campaignPanelOpened() {
   loadConfig();
 }
 
-export async function sendCampaign(upload, assignId) {
+export const alreadyUploaded = upload => connection.alreadyUploaded(activeCampaign, upload);
+
+export async function sendCampaign(upload, assignId, check) {
   if (!connection?.ready || connection.account !== activeCampaign.account) {
     paint();
     throw Error('Conecta en Campañas la misma cuenta de Google para enviar la salida pendiente.');
   }
-  return connection.send(activeCampaign, upload, assignId);
+  return connection.send(activeCampaign, upload, assignId, check);
 }
 
 export function historicalPackage(receipt) {
@@ -228,7 +236,7 @@ function restart() {
   location.reload();
 }
 
-export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, eraseLocal, pendingCount = () => 0}) {
+export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, eraseLocal, pendingCount = () => ({pending: 0, queued: 0})}) {
   $('campaign-reset').addEventListener('click', async () => {
     if (working || !confirm('¿Borrar todos los datos de Estrato Aves de este dispositivo? Las fichas, fotos, audios y salidas que aún no enviaste se perderán. Esta acción es irreversible.')) return;
     toggleBusy(true);
@@ -270,9 +278,11 @@ export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, erase
   $('campaign-continue').addEventListener('click', () => openPanel('registro'));
   $('campaign-close').addEventListener('click', async () => {
     if (working) return;
-    const pending = pendingCount();
-    const question = pending
-      ? 'Tienes ' + pending + (pending === 1 ? ' ficha sin enviar' : ' fichas sin enviar') + '. Quedarán guardadas en este dispositivo y se enviarán cuando vuelvas a abrir la campaña. ¿Cerrar la campaña de todos modos?'
+    const {pending, queued} = pendingCount();
+    const question = pending || queued
+      ? [pending && ('Cambios sin enviar (incluidos retiros): ' + pending + '. Al volver a abrir, pulsa Enviar.'),
+        queued && ('Paquetes en cola: ' + queued + '. Al volver a abrir, reconecta Google con señal.'),
+        'Los datos se conservan en este dispositivo. ¿Cerrar de todos modos?'].filter(Boolean).join('\n')
       : '¿Cerrar esta campaña en este dispositivo? Las fichas quedan guardadas y puedes volver a abrirla desde el inicio.';
     if (!confirm(question)) return;
     try {

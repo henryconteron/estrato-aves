@@ -35,3 +35,30 @@ test('la subida por fragmentos se reanuda donde Drive dejó de recibir', async (
   assert.equal(received, size);
   assert.ok(calls.includes('bytes */' + size));
 });
+
+test('se aborta antes del siguiente fragmento si la ficha cambió', async () => {
+  const connection = new DriveConnection('ensayo', 300);
+  let checks = 0, puts = 0;
+  connection.request = async () => {
+    puts++;
+    return new Response(null, {status:308, headers:{Range:'bytes=0-262143'}});
+  };
+  await assert.rejects(connection.uploadChunks('prueba', new Blob([new Uint8Array(20000000)]), async () => {
+    if (++checks > 1) throw Error('Cambio local');
+  }), /Cambio local/);
+  assert.equal(puts, 1);
+});
+
+test('un ID reservado distingue entrega previa, archivo ausente y fallo de Drive', async () => {
+  const connection = new DriveConnection('ensayo', 300);
+  const campaign = {id:'carpeta', account:connection.account};
+  const upload = {driveId:'id',digest:'abc',blob:new Blob(['x'])};
+  connection.request = async () => Response.json({name:'estrato-aves-abc.zip',parents:['carpeta'],sha256Checksum:'abc',size:'1'});
+  assert.equal(await connection.alreadyUploaded(campaign,upload),true);
+  connection.request = async () => new Response(null,{status:404});
+  assert.equal(await connection.alreadyUploaded(campaign,upload),false);
+  connection.request = async () => Response.json({trashed:true});
+  assert.equal(await connection.alreadyUploaded(campaign,upload),'trashed');
+  connection.request = async () => new Response(null,{status:503});
+  await assert.rejects(connection.alreadyUploaded(campaign,upload),/verificar/);
+});

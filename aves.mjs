@@ -2,8 +2,8 @@ import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
-  reserveDriveFile, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
-  APP_VERSION, sentVersions, sensitiveReason, deliveryStates, BREEDING, FLYING, AGE_FIELDS, PROTOCOLS, CONDITIONS,
+  reserveDriveFile, checkQueued, currentSelection, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
+  APP_VERSION, sentVersions, sensitiveReason, SENSITIVE_FIELDS, deliveryStates, BREEDING, FLYING, AGE_FIELDS, PROTOCOLS, CONDITIONS,
   ACTIVITIES, DISTANCES, COUNT_WINDOWS, HEIGHTS, SEXES, MARKS, SITES, THREATS,
 } from './cuaderno.mjs';
 import {guia} from './guia.mjs';
@@ -13,7 +13,7 @@ import {averageFixes} from './gps.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
+import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, driveReady, alreadyUploaded, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -45,7 +45,8 @@ const fieldDate = new Intl.DateTimeFormat('es-EC', {day: 'numeric', month: 'shor
 
 function showFieldDate() {
   const value = new Date($('observed').value);
-  $('field-date').textContent = Number.isFinite(value.getTime()) ? fieldDate.format(value) : '';
+  $('field-date').textContent = !state.started ? 'Al iniciar la observación' :
+    Number.isFinite(value.getTime()) ? fieldDate.format(value) : 'Revisa la fecha';
 }
 let draftTimer;
 let retryTimer;
@@ -105,7 +106,7 @@ function openPanel(id, focus = true) {
     else tab.removeAttribute('aria-current');
   });
   if (id === 'fichas') renderRecords();
-  if (id === 'exportar') renderExport();
+  if (id === 'exportar') { renderExport(); renderDrive(); }
   if (id === 'mapa') {
     map?.show();
     updateSharedMap();
@@ -126,7 +127,7 @@ function localDate(iso) {
 
 function currentDraft() {
   const fields = Object.fromEntries(formKeys.map(key => [key, $(key).value]));
-  return {fields, restricted: $('restricted').checked, photos: state.photos.slice(), audio: state.audio,
+  return {fields, started: state.started, carry: state.editing ? state.carry : null, autoScientific: Boolean(autoScientific), restricted: $('restricted').checked, photos: state.photos.slice(), audio: state.audio,
     editing: state.editing, dirty: state.dirty};
 }
 
@@ -137,7 +138,38 @@ async function storeDraft() {
   if (epoch === state.epoch && state.dirty) $('draft-status').textContent = 'Borrador guardado';
 }
 
+// The save bar offers a shortcut to the first missing field, including collapsed sections.
+function firstMissing() {
+  return Array.from(form.elements).find(el => el.willValidate &&
+    (!el.validity.valid || (el.required && !el.value.trim())));
+}
+
+function renderNext() {
+  const field = firstMissing();
+  const next = $('next-field');
+  next.hidden = !field;
+  if (!field) return;
+  const labels = {route:'Recorrido', detection:'Detección', lat:'Ubicación', lon:'Longitud',
+    minutes:'Duración', notes:'Notas', observed:'Hora'};
+  const label = labels[field.id] || field.labels?.[0]?.textContent.replace('*','').trim() || 'campo';
+  next.textContent = (field.value.trim() ? 'Revisa ' : field.id === 'notes' ? 'Faltan ' : 'Falta ') + label.toLocaleLowerCase('es');
+}
+
+function goToField(field) {
+  if (!field) return;
+  for (let el = field.parentElement; el && el !== form; el = el.parentElement) {
+    if (el.tagName === 'DETAILS') el.open = true;
+  }
+  const target = field.hasAttribute('data-chips') ? field.nextElementSibling.querySelector('button') :
+    field.id === 'lat' && !$('lon').value ? $('gps') : field;
+  target.focus({preventScroll: true});
+  target.scrollIntoView({block:'center'});
+}
+
+$('next-field').addEventListener('click', () => goToField(firstMissing()));
+
 function changed() {
+  renderNext();
   if (!state.db) return;
   state.dirty = true;
   $('draft-status').textContent = 'Guardando borrador…';
@@ -153,7 +185,10 @@ function chooseKind() {
   $('bird-fields').hidden = !bird;
   $('threat-field').hidden = $('kind').value !== 'habitat';
   $('no-detection-hint').hidden = !noDetection;
+  const durationSlot = $(noDetection ? 'no-detection-hint' : 'duration-home');
+  if ($('duration-field').parentElement !== durationSlot) durationSlot.append($('duration-field'));
   $('minutes').required = noDetection;
+  $('duration-home').hidden = noDetection;
   $('notes').required = $('kind').value === 'habitat';
   const mode = $('detection').value;
   const result = $('revision_id').value;
@@ -185,15 +220,15 @@ function optionText(id) {
 }
 
 function showEventSummary() {
-  const parts = [$('route').value.trim() || 'Sin recorrido', optionText('protocol'), $('visit').value && 'Visita ' + $('visit').value,
+  const parts = [optionText('protocol'), $('visit').value && 'Visita ' + $('visit').value,
     $('observer').value, $('startTime').value && 'desde ' + $('startTime').value, $('minutes').value && $('minutes').value + ' min',
     $('distanceKm').value && !$('distance-field').hidden && $('distanceKm').value + ' km',
     ...['rain', 'wind'].map(key => $(key).value && CONDITIONS[key][0] + ': ' + optionText(key).toLowerCase())];
-  $('event-summary').textContent = parts.filter(Boolean).join(' · ');
+  $('event-summary').textContent = parts.filter(Boolean).join(' · ') || 'Protocolo, equipo y condiciones';
 }
 
 function sensitivityValues() {
-  const values = Object.fromEntries(['name', 'scientific', 'siteType', 'breeding', 'marked', 'threat']
+  const values = Object.fromEntries(SENSITIVE_FIELDS
     .map(key => [key, $(key).disabled || $(key).closest('[hidden]') ? '' : $(key).value]));
   if ($('kind').value !== 'ave') values.name = values.scientific = values.breeding = values.marked = '';
   return values;
@@ -202,7 +237,7 @@ function sensitivityValues() {
 function showSensitivity() {
   const reason = sensitiveReason(sensitivityValues());
   $('restricted-reason').hidden = !reason;
-  $('restricted-reason').textContent = reason ? 'Se recomienda reservarla porque ' + reason + ' (bases FCAE, sección 21).' : '';
+  $('restricted-reason').textContent = reason ? 'La ubicación se reserva porque ' + reason + '.' : '';
   return reason;
 }
 
@@ -226,28 +261,46 @@ function applyDraft(draft, carry = {}) {
     }
     $('restricted').checked = Boolean(draft.restricted);
   }
+  const match = catalogSpecies($('name').value);
+  autoScientific = match?.scientific === $('scientific').value && draft?.autoScientific !== false ? match.scientific : '';
   state.photos = draft?.photos || [];
   state.audio = draft?.audio || null;
   $('audio-file').closest('details').open = false;
   $('audio-status').textContent = '';
   state.editing = draft?.editing || null;
+  state.started = Boolean(state.editing || (draft?.started ?? draft?.dirty));
+  state.carry = state.editing ? (draft?.carry ?? state.carry) : null;
   $('legacy-certainty').disabled = $('legacy-certainty').hidden = $('certainty').value !== 'confirmada';
   $('propuesta-id').open = Boolean($('scientific').value || $('comparacion').value || $('identification').value);
   $('demography').open = ['sex', 'breeding', 'marked', ...Object.keys(AGE_FIELDS)].some(key => $(key).value);
   $('traits').open = ['silueta', 'plumaje', 'conducta', 'timbre', 'voz', 'condiciones'].some(key => $(key).value);
   $('revision-ave').open = Boolean($('revision_id').value);
-  $('event-details').open = !$('route').value.trim();
+  $('event-details').open = false;
   state.dirty = Boolean(draft?.dirty);
   $('gps-status').textContent = 'Coordenadas decimales WGS84.';
   $('form-title').textContent = state.editing ? 'Editar ficha' : 'Nueva ficha';
   $('field-meta').open = false;
   showFieldDate();
   $('cancel-edit').hidden = !state.editing;
+  $('new-event').disabled = state.busy || Boolean(state.editing);
+  $('save-object').textContent = state.editing ? ' cambios' : ' ficha';
+  $('clear-form').hidden = !state.started || Boolean(state.editing);
   $('draft-status').textContent = state.dirty ? 'Borrador recuperado' : 'En este dispositivo';
   chooseKind();
+  if (draft) autoReserve();
   paintChips();
+  renderNext();
   renderMedia();
-  if (!state.editing && !$('lat').value) autoStartGPS();
+}
+
+// Opening a notebook, adjusting the route or saving the last bird must not timestamp the next one.
+function beginObservation(source) {
+  if (state.started || state.editing) return;
+  state.started = true;
+  $('clear-form').hidden = false;
+  if (source !== 'observed') $('observed').value = localDate();
+  showFieldDate();
+  if (!['gps', 'lat', 'lon'].includes(source)) autoStartGPS();
 }
 
 function renderMedia() {
@@ -297,7 +350,8 @@ function renderMedia() {
 function setBusy(value) {
   state.busy = value;
   $('save').disabled = value || !state.db;
-  $('cancel-edit').disabled = value;
+  $('clear-form').disabled = $('cancel-edit').disabled = value;
+  $('new-event').disabled = value || Boolean(state.editing);
   $('load-example').disabled = $('export-backup').disabled = $('import-backup').disabled = value || !state.db;
   renderMedia();
   renderExport();
@@ -317,6 +371,7 @@ async function addPhotos(input) {
     }
     state.photos.push(...added);
     if (added.length) {
+      beginObservation('photos');
       state.dirty = true;
       await storeDraft();
     }
@@ -365,6 +420,7 @@ function takeGPS() {
     $('gps-status').textContent = 'GPS disponible desde HTTPS o en localhost. También puedes escribir las coordenadas.';
     return;
   }
+  beginObservation('gps');
   const epoch = state.epoch;
   const fixes = [];
   $('gps').textContent = 'Detener GPS';
@@ -391,9 +447,10 @@ function takeGPS() {
 }
 
 async function autoStartGPS() {
+  const epoch = state.epoch;
   try {
     const permission = await navigator.permissions?.query({name: 'geolocation'});
-    if (permission?.state === 'granted' && gpsWatch === null && !$('lat').value && !state.editing) takeGPS();
+    if (epoch === state.epoch && permission?.state === 'granted' && gpsWatch === null && !$('lat').value && !$('lon').value && !state.editing) takeGPS();
   } catch { /* Some browsers do not expose the geolocation permission. */ }
 }
 
@@ -442,17 +499,32 @@ function protocolValues(values, bird) {
 async function submit(event) {
   event.preventDefault();
   if (!state.db || state.busy) return;
+  if (firstMissing()) { goToField(firstMissing()); return; }
   clearTimeout(draftTimer);
   setBusy(true);
   form.inert = true;
   try {
     const record = collectRecord();
+    const expected = record.kind === 'ave' && catalogSpecies(record.name);
+    if (expected && record.scientific && normalize(expected.scientific) !== normalize(record.scientific) &&
+        !confirm('El catálogo asocia ' + expected.name + ' con ' + expected.scientific +
+          '. ¿Conservar el nombre científico escrito a mano «' + record.scientific + '»?')) {
+      $('propuesta-id').open = true;
+      await storeDraft();
+      return;
+    }
+    if (sensitiveReason(record)) record.restricted = true;
+    const prior = state.records.find(row => row.uid === record.uid);
+    const wasQueued = prior && deliveryStates([prior], state.outbox).get(record.uid) === 'en_cola';
+    const shared = prior && sentVersions(state.outbox.filter(row => !row.blob || row.driveId)).has(record.uid);
     const carry = state.editing && state.carry ? state.carry : eventValues(currentDraft().fields);
     await saveRecord(state.db, record, state.editing?.revision || 0, {fields: carry});
     state.carry = null;
     applyDraft(null, carry);
     $('draft-status').textContent = 'Ficha guardada';
-    showMessage('Ficha guardada en este dispositivo.' + (record.restricted ? ' Ubicación reservada.' : ''), false,
+    showMessage('Ficha guardada en este dispositivo.' + (record.restricted ? ' Ubicación reservada.' : '') +
+      (wasQueued ? ' La revisión anterior queda fuera de la cola. Pulsa Enviar para compartir los cambios.' : '') +
+      (shared && record.restricted ? ' Revisa quién tiene acceso a copias anteriores en Drive y QGIS.' : ''), false,
       {label: 'Ver mis fichas', run: () => openPanel('fichas')});
     if (matchMedia('(max-width: 740px)').matches) window.scrollTo(0, 0);
     await refresh();
@@ -464,6 +536,11 @@ async function submit(event) {
     form.inert = false;
     setBusy(false);
   }
+}
+
+let autoScientific = '';
+function catalogSpecies(name) {
+  return guia.find(entry => normalize(entry.name) === normalize(name));
 }
 
 function normalize(text) {
@@ -485,9 +562,10 @@ function reference(label, url) {
 
 function useSuggestion(bird) {
   if (!state.db || state.busy) return;
+  beginObservation('name');
   $('kind').value = 'ave';
   $('name').value = bird.name;
-  $('scientific').value = bird.scientific;
+  $('scientific').value = autoScientific = bird.scientific;
   $('certainty').value = 'por_revisar';
   $('identification').value = 'Comparación de rasgos · Estrato Aves';
   $('propuesta-id').open = true;
@@ -526,7 +604,7 @@ function renderComparison() {
 
 function edit(record) {
   if (state.busy) return;
-  if (state.dirty && !window.confirm('¿Cambiar de ficha y descartar el borrador abierto?')) return;
+  if (state.dirty && (state.started || state.editing || $('point').value) && !window.confirm('¿Cambiar de ficha y descartar el borrador abierto?')) return;
   if (!state.editing) state.carry = eventValues(currentDraft().fields);
   const fields = Object.fromEntries(formKeys.map(key => [key, String(record[key] ?? '')]));
   fields.observed = localDate(record.observedAt);
@@ -557,7 +635,8 @@ async function archive(record, archived) {
     await setArchived(state.db, record.uid, archived);
     await refresh();
     drainOutbox();
-    if (archived) showMessage('Ficha archivada.', false, {label: 'Deshacer', run: () => archive(record, false)});
+    if (archived) showMessage(activeCampaign && sentVersions(state.outbox).has(record.uid)
+      ? 'Ficha archivada. Pulsa Enviar para actualizar QGIS. Las copias previas se conservan.' : 'Ficha archivada.', false, {label: 'Deshacer', run: () => archive(record, false)});
     else showMessage('Ficha recuperada.');
   } catch (error) { report(error); }
 }
@@ -639,7 +718,7 @@ async function refresh() {
   $('record-count').textContent = active.length;
   $('routes').replaceChildren(...activeRoutes.map(route => new Option(route)));
   setRoutes($('filter-route'), routes(state.records));
-  setRoutes($('export-route'), activeRoutes);
+  setRoutes($('export-route'), activeCampaign ? routes(exportSelection(state.records, true, state.outbox, '').selected) : activeRoutes);
   renderRecords();
   renderExport();
   map?.update(state.records, state.shared?.records || []);
@@ -691,19 +770,25 @@ function exportSelection(records, forDrive = false, outbox = state.outbox, route
   if (forDrive && activeCampaign) {
     // Campaign packages carry reserved records with generalized coordinates, and archived
     // records that were already shared, so QGIS can withdraw them.
-    const sent = sentVersions(outbox);
+    const sent = sentVersions(outbox.filter(row => !row.blob || row.driveId));
     const selected = records.filter(record => inRoute(record) && (!record.archived || sent.has(record.uid)));
     return {route, selected, omitted: 0};
   }
   const eligible = records.filter(record => !record.archived && inRoute(record));
-  const includeReserved = $('include-restricted').checked;
-  const selected = eligible.filter(record => !record.restricted || includeReserved);
+  const includeReserved = !forDrive && $('include-restricted').checked;
+  const selected = eligible.filter(record => includeReserved || (!record.restricted && !sensitiveReason(record)));
   return {route, selected, omitted: eligible.length - selected.length};
 }
 
+// Offline snapshots remain in storage until receipts are reconciled. Only count live revisions.
+function pendingPackages() {
+  const revisions = new Map(state.records.map(row => [row.uid, row.revision]));
+  return state.outbox.filter(row => row.blob && (!row.versions ||
+    row.versions.some(([uid, revision]) => revisions.get(uid) === revision))).length;
+}
+
 function renderPending() {
-  const pending = unsentRecords(exportSelection(state.records, true, state.outbox, '').selected, state.outbox)
-    .filter(record => !record.archived).length;
+  const pending = unsentRecords(exportSelection(state.records, true, state.outbox, '').selected, state.outbox).length;
   const badge = $('pending-count');
   badge.textContent = pending;
   badge.hidden = !tracksDelivery() || !pending;
@@ -716,18 +801,22 @@ function renderExport() {
   const {selected, omitted} = exportSelection(state.records);
   const forDrive = exportSelection(state.records, true).selected;
   const toSend = unsentRecords(forDrive, state.outbox).length;
-  const queued = state.outbox.filter(row => row.blob).length;
+  const queued = pendingPackages();
   $('sync-summary').textContent = !tracksDelivery() ? 'Este cuaderno no está conectado a una campaña.'
+    : !state.records.length ? 'Aún no hay fichas guardadas.'
     : toSend ? toSend + (toSend === 1 ? ' ficha por enviar.' : ' fichas por enviar.')
-    : queued ? 'Fichas en cola: se enviarán al tener conexión.' : 'Todo enviado.';
-  $('sync-summary').classList.toggle('done', tracksDelivery() && !toSend && !queued);
-  $('queue-drive').textContent = toSend ? 'Enviar ' + toSend + (toSend === 1 ? ' ficha' : ' fichas') : 'Enviar fichas pendientes';
+    : queued ? 'Cola pendiente. Mantén la campaña abierta con señal y Drive conectado.'
+    : $('export-route').value ? 'Este recorrido está al día.' : 'Todo enviado.';
+  $('sync-summary').classList.toggle('done', tracksDelivery() && !toSend && !queued && Boolean(state.records.length));
+  const sendLabel = navigator.onLine && (!activeCampaign || driveReady()) ? 'Enviar ' : 'Poner en cola ';
+  $('queue-drive').textContent = toSend ? sendLabel + toSend + (toSend === 1 ? ' ficha' : ' fichas') : 'Enviar fichas pendientes';
+  $('reconnect').hidden = !activeCampaign || !navigator.onLine || driveReady() || (!toSend && !queued);
   const missingHistory = state.outbox.some(row => !row.versions && (row.blob || activeCampaign));
   $('export-count').textContent = selected.length + ' ficha(s) en la descarga.' +
     (missingHistory ? ' Se comprobará el historial al sincronizar.' :
       ' Para sincronizar: ' + unsentRecords(forDrive, state.outbox).length + '.') +
     (omitted ? ' ' + omitted + ' reservada(s) fuera de la descarga.' : '') +
-    (activeCampaign && forDrive.some(record => record.restricted) ? ' Las reservadas se sincronizan con coordenadas generalizadas a unos 1,1 km.' : '');
+    (activeCampaign && forDrive.some(record => record.restricted) ? ' Las reservadas se comparten sin adjuntos y con ubicación aproximada.' : '');
   $('export-zip').disabled = state.busy || !selected.length;
   $('queue-drive').disabled = state.busy || !toSend;
 }
@@ -735,49 +824,72 @@ function renderExport() {
 async function refreshOutbox() {
   [state.outbox, state.withdrawals] = await Promise.all([readOutbox(state.db), readWithdrawals(state.db)]);
   renderExport();
+  renderRecords();
   renderDrive();
 }
 
 function renderDrive() {
-  const pending = state.outbox.filter(upload => upload.blob).length;
+  const pending = pendingPackages();
   const delivered = state.outbox.filter(row => !row.blob && !row.remoteOnly).length;
   const labels = [];
   if (!activeCampaign && state.withdrawals.length) labels.push('Retiros del mapa pendientes: ' + state.withdrawals.length + '.');
   if (pending) labels.push(pending + (pending === 1 ? ' salida pendiente.' : ' salidas pendientes.'));
   if (delivered) labels.push(delivered + (delivered === 1 ? ' salida entregada a ' : ' salidas entregadas a ') + (google ? 'Drive.' : 'Drive para escritorio.'));
-  labels.push(state.driveNotice || (pending && !navigator.onLine ? 'Se intentará enviar cuando vuelva la conexión.' : 'Las salidas se guardan en cola antes de enviarlas.'));
+  if (state.driveNotice) labels.push(state.driveNotice);
+  else if (!navigator.onLine) labels.push('Sin señal. Los envíos quedan en este dispositivo hasta recuperar la conexión.');
+  else if (!$('reconnect').hidden) labels.push('Conecta tu cuenta de esta campaña para entregar la cola.');
   $('drive-status').textContent = labels.join(' ');
 }
 
-async function reconcileCampaignQueue(db, upload) {
+async function reconcileQueue(db, original) {
   const known = new Map((await readOutbox(db)).map(row => [row.digest, row]));
-  if (!known.get(upload.digest)?.blob) return null;
+  const upload = known.get(original.digest);
+  if (!upload?.blob) return null;
   const published = [];
-  for (const receipt of await campaignPackages()) {
-    const row = known.get(receipt.digest);
-    const versions = row?.versions || receipt.versions || await packageVersions(row?.blob || await historicalPackage(receipt));
-    if (!row?.versions || row.blob) await rememberDelivery(db, receipt, versions);
-    published.push({versions});
+  // Reconcile lost confirmations before changing any package or its reserved Drive ID.
+  if (activeCampaign) {
+    for (const receipt of await campaignPackages()) {
+      const row = known.get(receipt.digest);
+      const versions = row?.versions || receipt.versions || await packageVersions(row?.blob || await historicalPackage(receipt));
+      if (!row?.versions || row.blob) await rememberDelivery(db, receipt, versions);
+      published.push({versions});
+      if (receipt.digest === upload.digest) return null;
+    }
   }
   const versions = upload.versions || await packageVersions(upload.blob);
-  const changes = unsentRecords(versions.map(([uid, revision]) => ({uid, revision})), published);
-  if (changes.length === versions.length) return upload;
-  if (!changes.length) return replaceQueued(db, upload.digest, null);
-  const blob = await selectFromPackage(upload.blob, new Set(changes.map(row => row.uid)));
+  if (!upload.versions) await indexReceipt(db, upload.digest, versions);
+  const previous = activeCampaign && upload.driveId && await alreadyUploaded(upload);
+  if (previous === 'trashed') {
+    await replaceQueued(db, upload.digest, null);
+    throw Object.assign(Error('Hay un paquete en la papelera de Drive. Revisa la ficha antes de volver a enviarla.'), {manual: true});
+  }
+  if (previous) {
+    await acknowledgeUpload(db, upload.digest, 'estrato-aves-' + upload.digest + '.zip');
+    return null;
+  }
+  const selected = currentSelection(versions, await readRecords(db), published, Boolean(activeCampaign));
+  if (!selected.length) return replaceQueued(db, upload.digest, null);
+  const protect = activeCampaign && selected.some(row => row.archived || row.restricted || sensitiveReason(row));
+  // Rebuild legacy packages that predate the privacy filter. Reuse original media bytes otherwise.
+  if (!protect && selected.length === versions.length) return {...upload, versions};
+  const blob = protect ? await makeGpsPackage(selected, '', {shared: true})
+    : await selectFromPackage(upload.blob, new Set(selected.map(row => row.uid)));
+  const digest = await packageDigest(blob);
+  if (digest === upload.digest) return {...upload, versions};
   return replaceQueued(db, upload.digest, {
-    blob, digest: await packageDigest(blob), route: upload.route, enqueuedAt: upload.enqueuedAt,
-    versions: changes.map(({uid, revision}) => [uid, revision]),
+    blob, digest, route: upload.route, enqueuedAt: upload.enqueuedAt,
+    versions: selected.map(({uid, revision}) => [uid, revision]),
   });
 }
 
 async function sendQueued(original) {
-  const upload = activeCampaign ? await reconcileCampaignQueue(state.db, original) : original;
+  const upload = await reconcileQueue(state.db, original);
   if (!upload) return false;
   const {digest, blob} = upload;
-  if (!upload.versions) await indexReceipt(state.db, digest, await packageVersions(blob));
+  const check = () => checkQueued(state.db, upload);
   const receipt = activeCampaign
-    ? await sendCampaign(upload, id => reserveDriveFile(state.db, digest, id))
-    : await deliverPackage(digest, blob);
+    ? await sendCampaign(upload, id => reserveDriveFile(state.db, digest, id), check)
+    : await deliverPackage(digest, blob, check);
   if (receipt?.sha256 !== digest || receipt.file !== 'estrato-aves-' + digest + '.zip') {
     throw Error(receipt?.error || 'La bandeja de Drive aún no respondió.');
   }
@@ -812,17 +924,24 @@ async function drainOutbox() {
       await acknowledgeWithdrawal(state.db, uid, revision);
     }
     let sent = false;
+    let failure;
     for (const upload of pending) {
-      const delivered = activeCampaign && navigator.locks
-        ? await navigator.locks.request('estrato-aves:envio:' + activeBook(), () => sendQueued(upload))
-        : await sendQueued(upload);
-      sent ||= delivered;
+      try {
+        const delivered = activeCampaign && navigator.locks
+          ? await navigator.locks.request('estrato-aves:envio:' + activeBook(), () => sendQueued(upload))
+          : await sendQueued(upload);
+        sent ||= delivered;
+      } catch (error) {
+        if (!failure || failure.manual) failure = error;
+        if (!navigator.onLine || (activeCampaign && !driveReady())) break;
+      }
     }
-    state.driveNotice = pending.length && !sent ? 'Todo al día. Drive ya tiene estas revisiones.' : '';
+    if (failure) throw failure;
+    state.driveNotice = pending.length && !sent ? 'Cola revisada. Si hay cambios pendientes, pulsa Enviar.' : '';
     if (!$('mapa').hidden) updateSharedMap();
   } catch (error) {
     state.driveNotice = error?.message || 'El envío sigue pendiente.';
-    retry = navigator.onLine;
+    retry = !error.manual && navigator.onLine && (!activeCampaign || driveReady());
   } finally {
     await refreshOutbox().catch(report);
     state.sending = false;
@@ -982,12 +1101,16 @@ const MIB_BYTES = 1024 * 1024;
 function offerUpdate(worker) {
   showMessage('Hay una nueva versión de Estrato Aves. Actualiza antes de salir a campo para que todo el equipo use la misma.', false, {
     label: 'Actualizar ahora',
-    run: () => {
+    run: async () => {
       if (state.busy || state.sending || usingMicrophone) {
         showMessage('Espera a que termine la operación en curso y vuelve a tocar Actualizar.', true);
         return;
       }
-      if (state.dirty) storeDraft().catch(report);
+      if (state.dirty) {
+        try { await storeDraft(); } catch (error) { report(error); return; }
+        showMessage('El borrador está guardado. Termina la ficha y vuelve a abrir la aplicación para actualizar.');
+        return;
+      }
       worker.postMessage('activar');
     },
   });
@@ -1087,21 +1210,25 @@ window.addEventListener('hashchange', () => {
 });
 form.addEventListener('submit', submit);
 form.addEventListener('invalid', event => {
-  const details = event.target.closest('details');
-  if (details) details.open = true;
-  if (event.target.hasAttribute('data-chips')) event.target.nextElementSibling?.scrollIntoView({block: 'center'});
+  if (event.target === firstMissing()) {
+    if (event.target.hasAttribute('data-chips')) event.preventDefault();
+    requestAnimationFrame(() => goToField(event.target));
+  }
 }, true);
 form.addEventListener('input', event => {
   const id = event.target.id;
   if (!formKeys.includes(id) && id !== 'restricted') return;
+  if (!EVENT_KEYS.includes(id) && id !== 'point') beginObservation(id);
   if (id === 'observed') showFieldDate();
   if (['kind', 'detection', 'revision_id', 'protocol', 'activity', 'marked', ...Object.keys(CONDITIONS)].includes(id)) chooseKind();
   else if (EVENT_KEYS.includes(id)) showEventSummary();
   if (['kind', 'detection', 'silueta', 'plumaje', 'conducta', 'voz', 'timbre'].includes(id)) renderComparison();
   if (id === 'name') {
-    const bird = guia.find(entry => normalize(entry.name) === normalize($('name').value));
-    if (bird && !$('scientific').value) $('scientific').value = bird.scientific;
-  }
+    const bird = catalogSpecies($('name').value);
+    if (!$('scientific').value || $('scientific').value === autoScientific) {
+      $('scientific').value = autoScientific = bird?.scientific || '';
+    }
+  } else if (id === 'scientific') autoScientific = '';
   if (['lat', 'lon'].includes(event.target.id)) {
     stopGPS();
     for (const key of ['accuracy', 'altitude', 'altitudeAccuracy', 'gpsSamples']) $(key).value = '';
@@ -1109,8 +1236,8 @@ form.addEventListener('input', event => {
     $('gps-status').textContent = 'Coordenadas escritas a mano.';
     $('gps-status').classList.remove('warn');
   }
-  if (['kind', 'name', 'scientific', 'siteType', 'breeding', 'marked', 'threat'].includes(id)) autoReserve();
-  else if (id === 'restricted') showSensitivity();
+  if (['kind', 'revision_id', ...SENSITIVE_FIELDS].includes(id)) autoReserve();
+  else if (id === 'restricted') autoReserve();
   changed();
 });
 
@@ -1119,15 +1246,15 @@ function autoReserve() {
   const reason = showSensitivity();
   if (!reason || $('restricted').checked) return;
   $('restricted').checked = true;
-  showMessage('Marqué la ubicación como reservada porque ' + reason + '. Puedes desmarcarla si no corresponde.');
+  showMessage('Marqué la ubicación como reservada porque ' + reason + '. Revisa los datos si no corresponde.');
 }
 $('compare').addEventListener('click', () => {
   state.comparing = true;
   renderComparison();
 });
 $('new-event').addEventListener('click', () => {
-  if (state.busy || state.editing) {
-    showMessage('Termina o sal de la edición antes de empezar una nueva salida.', true);
+  if (state.busy || state.editing || state.started) {
+    showMessage('Guarda o vacía la ficha actual antes de empezar otra salida.', true);
     return;
   }
   for (const key of EVENT_KEYS) if (!['observer', 'team', 'route'].includes(key)) $(key).value = '';
@@ -1137,7 +1264,8 @@ $('new-event').addEventListener('click', () => {
   $('event-details').open = true;
   chooseKind();
   changed();
-  $('protocol').focus();
+  $('route').focus();
+  $('route').select();
   showMessage('Nueva salida: revisa el recorrido, el protocolo y las condiciones. Se aplicarán a las fichas siguientes.');
 });
 function fillVocabularies() {
@@ -1189,6 +1317,7 @@ $('gps').addEventListener('click', takeGPS);
 for (const id of ['camera', 'photos']) $(id).addEventListener('change', event => addPhotos(event.target));
 async function keepAudio(file) {
   state.audio = readAudio(file);
+  beginObservation('audio');
   state.dirty = true;
   renderMedia();
   await storeDraft();
@@ -1218,9 +1347,13 @@ $('record-audio').addEventListener('click', async () => {
     usingMicrophone = true;
     setBusy(true);
     notice.textContent = 'Esperando al micrófono…';
-    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    stream = await navigator.mediaDevices.getUserMedia({audio: {
+      echoCancellation: {ideal: false}, noiseSuppression: {ideal: false}, autoGainControl: {ideal: false},
+    }});
+    beginObservation('audio');
     recorder = new MediaRecorder(stream, {mimeType: mime, audioBitsPerSecond: 96000});
     const chunks = [];
+    let interrupted = false;
     let size = 0;
     const finished = new Promise((resolve, reject) => {
       recorder.ondataavailable = ({data}) => {
@@ -1228,17 +1361,18 @@ $('record-audio').addEventListener('click', async () => {
         size += data.size;
         if (size >= 14 * 1024 * 1024 && recorder?.state === 'recording') recorder.stop();
       };
-      recorder.onerror = () => reject(Error('Se interrumpió la grabación. Comprueba que el micrófono esté disponible.'));
-      recorder.onstop = resolve;
+      recorder.onerror = () => { interrupted = true; };
+      recorder.onstop = () => size ? resolve() : reject(Error('La grabación quedó vacía. Prueba de nuevo o adjunta un archivo.'));
       recorder.start(1000);
     });
     window.addEventListener('pagehide', stopOnExit);
     $('record-audio').textContent = 'Detener y adjuntar';
     $('record-audio').disabled = false;
-    notice.textContent = 'Grabando en este dispositivo…';
+    notice.textContent = 'Grabando… Mantén esta pantalla abierta y toca Detener y adjuntar antes de salir.';
     timer = setTimeout(stopOnExit, 10 * 60 * 1000);
     await finished;
     await keepAudio(new File(chunks, 'grabacion', {type: mime.split(';')[0]}));
+    if (interrupted) notice.textContent = 'La grabación se interrumpió. Escucha el fragmento antes de guardar.';
   } catch (error) {
     notice.textContent = error.name === 'NotAllowedError'
       ? 'El navegador o el sistema denegó el micrófono para este sitio. También puedes adjuntar un archivo.'
@@ -1265,6 +1399,12 @@ async function attachAudio(event) {
   } catch (error) { notice.textContent = error.message; }
 }
 for (const id of ['audio', 'audio-file']) $(id).addEventListener('change', attachAudio);
+$('clear-form').addEventListener('click', async () => {
+  if (state.busy || state.editing || !state.started ||
+    !confirm('¿Descartar esta ficha sin guardar, incluidas sus fotos y audio? Se conservarán los datos de la salida.')) return;
+  applyDraft(null, eventValues(currentDraft().fields));
+  try { await storeDraft(); } catch (error) { report(error); }
+});
 $('cancel-edit').addEventListener('click', () => {
   if (state.dirty && !window.confirm('¿Salir y descartar los cambios del borrador?')) return;
   applyDraft(null, state.carry || eventValues(currentDraft().fields));
@@ -1276,6 +1416,11 @@ for (const id of ['search', 'filter-route', 'filter-status', 'show-archived']) $
 for (const id of ['export-route', 'include-restricted']) $(id).addEventListener('input', renderExport);
 $('export-zip').addEventListener('click', () => runExport('zip'));
 $('queue-drive').addEventListener('click', () => runExport('drive'));
+$('reconnect').addEventListener('click', () => {
+  $('campaigns-jump').click();
+  $('campaign-connect').scrollIntoView({block:'center'});
+  $('campaign-connect').focus({preventScroll:true});
+});
 $('map-refresh').addEventListener('click', updateSharedMap);
 $('map-locate').addEventListener('click', () => {
   if (!navigator.geolocation || !window.isSecureContext) {
@@ -1302,12 +1447,14 @@ $('import-backup').addEventListener('change', event => {
 });
 window.addEventListener('online', () => {
   showNetwork();
+  renderExport();
   if (!navigator.serviceWorker?.controller) prepareOffline();
   drainOutbox();
   updateSharedMap();
 });
 window.addEventListener('offline', () => {
   showNetwork();
+  renderExport();
   state.driveNotice = '';
   renderDrive();
   renderMapStatus('Sin conexión.');
@@ -1315,12 +1462,23 @@ window.addEventListener('offline', () => {
 window.addEventListener('cuaderno-bloqueado', () => showMessage('Cierra las otras pestañas de Estrato Aves para terminar de abrir el cuaderno.', true));
 let hadController = Boolean(navigator.serviceWorker?.controller);
 navigator.serviceWorker?.addEventListener('controllerchange', () => {
-  if (hadController) { location.reload(); return; }
+  if (hadController) {
+    if (usingMicrophone || state.dirty || state.busy || state.sending) {
+      showMessage('Actualización lista. Termina la ficha y vuelve a abrir la aplicación.');
+    } else location.reload();
+    return;
+  }
   hadController = true;
   if (navigator.serviceWorker.controller) $('offline-ready').textContent = 'Listo sin conexión';
 });
+window.addEventListener('beforeunload', event => {
+  if (!usingMicrophone) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    if (recorder?.state === 'recording') recorder.stop();
     if (state.dirty && !form.inert) {
       clearTimeout(draftTimer);
       storeDraft().catch(report);
@@ -1341,17 +1499,16 @@ async function openNotebook() {
   }
   if (activeCampaign) {
     $('map-refresh').hidden = true;
-    $('restricted-help').textContent = 'Úsala para nidos, dormideros, aves marcadas, conflictos con personas u otros sitios delicados. Al enviar, la campaña recibe la ficha con coordenadas generalizadas a unos 1,1 km. La ubicación exacta queda en este dispositivo y en el respaldo.';
+    $('restricted-help').textContent = 'La campaña recibe un resumen con ubicación aproximada (cuadrícula de 1,1 km), con hora oculta y sin nombres, notas, fotos ni audio. Conserva el original en un respaldo privado. Reservar no borra las copias ya enviadas.';
     $('map-source').parentElement.hidden = true;
     $('map-source').closest('.map-filters').classList.add('single');
-    $('drive-help').textContent = 'Se envían las fichas nuevas o editadas. Las de ubicación reservada viajan con coordenadas generalizadas a unos 1,1 km y las archivadas se retiran de QGIS. Sin señal, quedan en cola y se envían solas al volver la conexión.';
+    $('drive-help').textContent = 'Pulsa Enviar después de guardar o editar. La cola se reintenta con señal y Google conectado. Las fichas reservadas viajan resumidas, sin adjuntos. Archivar oculta la ficha al sincronizar la capa de campaña. Las copias previas permanecen en Drive y QGIS.';
   }
   await start();
 }
 setupCampaigns({
   openPanel,
-  pendingCount: () => state.db ? [...deliveryStates(state.records.filter(record => !record.archived), state.outbox).values()]
-    .filter(sent => sent !== 'enviada').length : 0,
+  pendingCount: () => ({pending: state.db ? renderPending() : 0, queued: pendingPackages()}),
   firstBook: openNotebook,
   retry: drainOutbox,
   eraseLocal: async (keys, onBlocked) => {

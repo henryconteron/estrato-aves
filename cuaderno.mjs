@@ -1,5 +1,5 @@
 const DB_NAME = 'estrato-aves';
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.17.2';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';
@@ -53,8 +53,8 @@ export const COORD_SOURCES = {gps: 'GPS del teléfono', manual: 'Escrita a mano'
 // Optional protocol codes. Records saved before 0.15.0 do not carry them.
 export const PROTOCOL_FIELDS = {visit: ['Visita', 40], point: ['Punto', 40], observer: ['Código de quien observa', 40]};
 // Species whose location is reserved by default, by scientific or common name.
-export const SENSITIVE_NAMES = [/\bspizaetus\s+isidori\b/, /\baguila\s+andina\b/, /\baguila\s+negra\s+y\s+castana\b/,
-  /\bvultur\s+gryphus\b/, /\bcondor\b/];
+export const SENSITIVE_NAMES = [/\b(?:spizaetus|oroaetus)\s+isidori\b/, /\baguilas?\s+andinas?\b/, /\baguila\s+negra\s+y\s+castana\b/,
+  /\bvultur\s+gryphus\b/, /\bcondor(?:es)?\b/];
 
 export function isSensitiveName(...texts) {
   const text = texts.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -120,8 +120,11 @@ export const THREATS = {
 const SENSITIVE_SITES = new Set(['nido', 'dormidero']);
 const SENSITIVE_THREATS = new Set(['persecucion', 'envenenamiento', 'conflicto']);
 
+export const SENSITIVE_FIELDS = ['name', 'scientific', 'taxon_revisado', 'comparacion', 'identification', 'notes', 'fundamento',
+  'siteType', 'breeding', 'marked', 'threat'];
+
 export function sensitiveReason(values) {
-  if (isSensitiveName(values.name || '', values.scientific || '')) return 'la especie es sensible';
+  if (isSensitiveName(...SENSITIVE_FIELDS.map(key => values[key] || ''))) return 'la especie es sensible';
   if (SENSITIVE_SITES.has(values.siteType)) return 'la ficha describe un ' + SITES[values.siteType].toLowerCase();
   if (NEST_CODES.has(values.breeding)) return 'el código de reproducción revela un nido';
   if (values.marked && values.marked !== 'no') return 'el ave lleva una marca o un transmisor';
@@ -212,12 +215,7 @@ export const writeShared = (db, catalog, changed = true) => transaction(db, 'sha
 export const readOutbox = db => transaction(db, 'outbox', 'readonly', tx => requested(tx.objectStore('outbox').getAll()));
 
 export function unsentRecords(records, outbox) {
-  const versions = new Map();
-  for (const upload of outbox) {
-    for (const [uid, revision] of upload.versions || []) {
-      versions.set(uid, Math.max(versions.get(uid) || 0, revision));
-    }
-  }
+  const versions = sentVersions(outbox);
   return records.filter(row => row.revision > (versions.get(row.uid) || 0));
 }
 
@@ -256,9 +254,39 @@ export function rememberDelivery(db, receipt, versions) {
   });
 }
 
+// Never replace an old queued revision by an edit the observer did not choose to send.
+export function currentSelection(versions, records, published, campaign) {
+  const local = new Map(records.map(row => [row.uid, row]));
+  const selected = versions.map(([uid, revision]) => {
+    const row = local.get(uid);
+    if (!row || row.revision !== revision) return null;
+    if (!campaign && (row.restricted || row.archived || sensitiveReason(row))) return null;
+    return row;
+  }).filter(Boolean);
+  return unsentRecords(selected, published);
+}
+
+async function checkRevisions(tx, versions) {
+  const records = tx.objectStore('records');
+  const rows = await Promise.all(versions.map(([uid]) => requested(records.get(uid))));
+  if (rows.some((row, i) => row?.revision !== versions[i][1])) {
+    throw Error('Una ficha cambió durante el envío. Se revisará la cola antes de reintentar.');
+  }
+}
+
+export function checkQueued(db, upload) {
+  return transaction(db, ['outbox', 'records'], 'readonly', async tx => {
+    if (!(await requested(tx.objectStore('outbox').get(upload.digest)))?.blob) {
+      throw Error('La cola cambió en otra pestaña. Se comprobará de nuevo.');
+    }
+    await checkRevisions(tx, upload.versions);
+  });
+}
+
 // Swap the immutable offline snapshot only once the replacement is ready.
 export function replaceQueued(db, original, next) {
-  return transaction(db, 'outbox', 'readwrite', async tx => {
+  return transaction(db, ['outbox', 'records'], 'readwrite', async tx => {
+    if (next) await checkRevisions(tx, next.versions);
     const store = tx.objectStore('outbox');
     if (!(await requested(store.get(original)))?.blob) return null;
     const existing = next && await requested(store.get(next.digest));

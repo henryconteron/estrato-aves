@@ -33,7 +33,7 @@ FIELDS = (
     ("recorrido", QVariant.String, "Recorrido"),
     ("equipo", QVariant.String, "Equipo"),
     ("fecha_utc", QVariant.String, "Fecha y hora (UTC, texto)"),
-    ("fecha", QVariant.DateTime, "Fecha y hora"),
+    ("fecha", QVariant.DateTime, "Fecha y hora (instante UTC)"),
     ("visita", QVariant.String, "Visita"),
     ("punto", QVariant.String, "Punto"),
     ("observador", QVariant.String, "Código de quien observa"),
@@ -56,7 +56,7 @@ FIELDS = (
     ("archivada", QVariant.Bool, "Archivada (retirada de la campaña)"),
     ("version_app", QVariant.String, "Versión de la app"),
     ("protocolo", QVariant.String, CODED_FIELDS["protocolo"][0]),
-    ("hora_inicio", QVariant.String, "Hora de inicio de la salida"),
+    ("hora_inicio", QVariant.String, "Inicio de la salida (hora local)"),
     ("distancia_km", QVariant.Double, "Distancia recorrida (km)"),
     ("observadores", QVariant.Int, "Número de observadores"),
     *((key, QVariant.String, CODED_FIELDS[key][0]) for key in (
@@ -77,7 +77,7 @@ FIELDS = (
 def _value(name, props):
     if name == "fecha":
         stamp = datetime.fromisoformat(props["fecha_utc"].replace("Z", "+00:00")).astimezone(timezone.utc)
-        return QDateTime.fromString(stamp.strftime("%Y-%m-%dT%H:%M:%S"), "yyyy-MM-ddTHH:mm:ss")
+        return QDateTime.fromMSecsSinceEpoch(round(stamp.timestamp() * 1000)).toUTC()
     return props.get(name)
 
 

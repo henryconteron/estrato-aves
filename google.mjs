@@ -31,12 +31,13 @@ function encode(buffer) {
   for(let i=0;i<bytes.length;i+=8192) chunks.push(String.fromCharCode(...bytes.subarray(i,i+8192)));
   return btoa(chunks.join(''));
 }
-export async function sendGoogle(digest,blob) {
+export async function sendGoogle(digest,blob,check = async () => {}) {
   let answer=await rpc('start',{digest,size:blob.size});
   while (!answer.file) {
     const offset=answer.next;
     if (!Number.isSafeInteger(offset) || offset<0 || offset>=blob.size) throw Error('Drive informó una posición de carga inválida.');
     const part=await blob.slice(offset,offset+block).arrayBuffer();
+    await check();
     answer=await rpc('part',{digest,size:blob.size,offset,data:encode(part)});
     if (!answer.file && answer.next<=offset) throw Error('Drive aún no confirmó este fragmento.');
   }

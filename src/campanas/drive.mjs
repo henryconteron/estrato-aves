@@ -232,7 +232,19 @@ export class DriveConnection {
     return blob;
   }
 
-  async send(campaign, upload, assignId) {
+  async alreadyUploaded(campaign, upload) {
+    if (!upload.driveId) return false;
+    if (this.account !== campaign.account) throw Error('Vuelve a conectar la cuenta de esta campaña.');
+    const response = await this.request(api('files/' + upload.driveId, {fields: RECEIPT}));
+    if (response.status === 404) return false;
+    if (!response.ok) throw Error('No se pudo verificar el paquete anterior en Drive.');
+    const file = await response.json();
+    if (file.trashed) return 'trashed';
+    this.verify(file, campaign.id, 'estrato-aves-' + upload.digest + '.zip', upload.digest, upload.blob.size);
+    return true;
+  }
+
+  async send(campaign, upload, assignId, check = async () => {}) {
     if (this.account !== campaign.account) throw Error('Conecta la cuenta con la que abriste esta campaña.');
     await this.open(campaign.id);
     const {digest, blob} = upload;
@@ -252,6 +264,7 @@ export class DriveConnection {
         JSON.stringify(metadata), '\r\n--' + boundary + '\r\nContent-Type: application/zip\r\n\r\n',
         blob, '\r\n--' + boundary + '--\r\n',
       ]);
+      await check();
       response = await this.request(UPLOAD + '?uploadType=multipart&fields=' + encodeURIComponent(RECEIPT), {
         method: 'POST', headers: {'Content-Type': 'multipart/related; boundary=' + boundary}, body,
       });
@@ -268,7 +281,7 @@ export class DriveConnection {
       const session = new URL(start.headers.get('Location') || '/invalid', UPLOAD);
       if (session.origin !== new URL(UPLOAD).origin || session.pathname !== new URL(UPLOAD).pathname ||
           !session.searchParams.has('upload_id')) throw Error('Drive no devolvió una sesión de carga válida.');
-      response = await this.uploadChunks(session.href, blob);
+      response = await this.uploadChunks(session.href, blob, check);
     }
     if (response.status === 409) return this.verify(await this.data(inspect), campaign.id, name, digest, blob.size);
     if (!response.ok) throw Error('Drive no confirmó la carga. La salida sigue en cola.');
@@ -276,10 +289,11 @@ export class DriveConnection {
   }
 
   // Send the package in chunks. After a dropped connection, ask Drive how much arrived and resume.
-  async uploadChunks(href, blob) {
+  async uploadChunks(href, blob, check = async () => {}) {
     let offset = 0;
     let failures = 0;
     for (;;) {
+      await check();
       const end = Math.min(offset + CHUNK, blob.size);
       let response;
       try {
