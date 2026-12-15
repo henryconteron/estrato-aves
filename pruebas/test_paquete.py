@@ -20,7 +20,8 @@ const records = await readBackup(new Blob([await readFile('recursos/salida-ficti
 records[0] = {...records[0], restricted: true, visit: 'V1', point: 'P03', observer: 'OBS2', altitude: 1843,
   altitudeAccuracy: 9, coordSource: 'gps', gpsSamples: 6, appVersion: '0.15.0', protocol: 'mirador', startTime: '06:10',
   observers: 2, visibility: '3', rain: '3', wind: '1', distanceBand: 'gt100', activity: 'planeo', flightDirection: 'NE',
-  adults: 1, unknownAge: 0, sex: 'nd', breeding: 'C', marked: 'transmisor', markCode: 'Antena dorsal', siteType: 'posadero'};
+  adults: 1, unknownAge: 0, sex: 'nd', breeding: 'C', marked: 'transmisor', markCode: 'Antena dorsal', siteType: 'posadero',
+  landCover:'bosque', canopy:'cerrado', disturbance:'si', habitatChange:'cambio'};
 records[1] = {...records[1], archived: true};
 const blob = await makeGpsPackage(records, 'DEMO', {shared: true});
 process.stdout.write(Buffer.from(await blob.arrayBuffer()));
@@ -39,7 +40,7 @@ class PaqueteTest(unittest.TestCase):
         first = rows[0][1]
         self.assertEqual(first["visita"], "")
         self.assertEqual(first["recorrido"], "Sitio reservado")
-        for field in ("punto", "observador", "codigo_marca", "foto_1", "audio"):
+        for field in ("cobertura", "dosel", "perturbacion", "cambio_habitat", "punto", "observador", "codigo_marca", "foto_1", "audio"):
             self.assertEqual(first[field], "")
         self.assertFalse(any(first["uid"] in name for name in media))
         self.assertTrue(first["coordenada_generalizada"])
@@ -60,6 +61,8 @@ class PaqueteTest(unittest.TestCase):
         first = rows[0][1]
         self.assertEqual(first["visita"], "V1")
         self.assertEqual(first["punto"], "P03")
+        self.assertEqual([first[k] for k in ("cobertura", "dosel", "perturbacion", "cambio_habitat")],
+                         ["bosque", "cerrado", "si", "cambio"])
         self.assertEqual(first["codigo_marca"], "Antena dorsal")
         self.assertFalse(first["coordenada_generalizada"])
         self.assertTrue(first["reservado"])

@@ -4,10 +4,11 @@ import {
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
   reserveDriveFile, checkQueued, currentSelection, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
   APP_VERSION, sentVersions, sensitiveReason, SENSITIVE_FIELDS, deliveryStates, BREEDING, FLYING, AGE_FIELDS, PROTOCOLS, CONDITIONS,
-  ACTIVITIES, DISTANCES, COUNT_WINDOWS, HEIGHTS, SEXES, MARKS, SITES, THREATS,
+  HABITAT, readPlan, savePlan, ACTIVITIES, DISTANCES, COUNT_WINDOWS, HEIGHTS, SEXES, MARKS, SITES, THREATS,
 } from './cuaderno.mjs';
 import {guia} from './guia.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions, selectFromPackage, packageDigest} from './archivos.mjs';
+import {setupPlan} from './plan.mjs';
 import {mountMap} from './mapa.mjs';
 import {averageFixes} from './gps.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
@@ -24,7 +25,7 @@ const EVENT_KEYS = ['route', 'team', 'visit', 'observer', 'observers', 'protocol
   'complete', ...Object.keys(CONDITIONS)];
 // Optional coded fields of one detection or site; empty values are not stored.
 const CODED_KEYS = ['distanceBand', 'countWindow', 'activity', 'flightDirection', 'flightHeight', 'sex', 'breeding', 'marked',
-  'markCode', 'siteType', 'threat'];
+  'markCode', 'siteType', 'threat', ...Object.keys(HABITAT)];
 const BIRD_ONLY = new Set(['distanceBand', 'countWindow', 'activity', 'flightDirection', 'flightHeight', 'sex', 'breeding',
   'marked', 'markCode', ...Object.keys(AGE_FIELDS)]);
 const formKeys = ['kind', 'observed', 'name', 'scientific', 'certainty', 'count',
@@ -145,6 +146,8 @@ function firstMissing() {
 }
 
 function renderNext() {
+  const count = [...Object.keys(HABITAT), 'threat'].filter(key => $(key).value).length;
+  $('habitat-count').textContent = count ? ' · ' + count : '';
   const field = firstMissing();
   const next = $('next-field');
   next.hidden = !field;
@@ -183,7 +186,7 @@ function chooseKind() {
   const protocol = $('protocol').value;
   $('bird-fields').disabled = !bird;
   $('bird-fields').hidden = !bird;
-  $('threat-field').hidden = $('kind').value !== 'habitat';
+  if (!bird && !noDetection) $('habitat-details').open = true;
   $('no-detection-hint').hidden = !noDetection;
   const durationSlot = $(noDetection ? 'no-detection-hint' : 'duration-home');
   if ($('duration-field').parentElement !== durationSlot) durationSlot.append($('duration-field'));
@@ -276,6 +279,7 @@ function applyDraft(draft, carry = {}) {
   $('traits').open = ['silueta', 'plumaje', 'conducta', 'timbre', 'voz', 'condiciones'].some(key => $(key).value);
   $('revision-ave').open = Boolean($('revision_id').value);
   $('event-details').open = false;
+  $('habitat-details').open = Boolean($('threat').value || Object.keys(HABITAT).some(key => $(key).value));
   state.dirty = Boolean(draft?.dirty);
   $('gps-status').textContent = 'Coordenadas decimales WGS84.';
   $('form-title').textContent = state.editing ? 'Editar ficha' : 'Nueva ficha';
@@ -626,6 +630,7 @@ function recordFacts(record) {
   return [record.count ? record.count + ' ave(s)' : '', DISTANCES[record.distanceBand], ACTIVITIES[record.activity],
     record.flightDirection && 'hacia ' + record.flightDirection, BREEDING[record.breeding] && 'Reproducción ' + record.breeding,
     MARKS[record.marked] && record.marked !== 'no' && MARKS[record.marked], SITES[record.siteType], THREATS[record.threat],
+    ...Object.entries(HABITAT).map(([key, [, options]]) => options[record[key]]),
     record.minutes ? record.minutes + ' min' : '', record.audio ? 'Audio' : '',
     record.restricted ? 'Ubicación reservada' : ''].filter(Boolean).join(' · ');
 }
@@ -716,7 +721,7 @@ async function refresh() {
   const routes = records => [...new Set(records.map(record => record.route))].sort((a, b) => a.localeCompare(b, 'es'));
   const activeRoutes = routes(active);
   $('record-count').textContent = active.length;
-  $('routes').replaceChildren(...activeRoutes.map(route => new Option(route)));
+  $('routes').replaceChildren(...[...new Set([...activeRoutes, ...(state.plannedRoutes || [])])].map(route => new Option(route)));
   setRoutes($('filter-route'), routes(state.records));
   setRoutes($('export-route'), activeCampaign ? routes(exportSelection(state.records, true, state.outbox, '').selected) : activeRoutes);
   renderRecords();
@@ -1161,6 +1166,32 @@ async function start() {
     };
     state.shared = await readShared(state.db);
     map = mountMap({sumaco: isSumacoCampaign});
+    await setupPlan({
+      read: () => readPlan(state.db),
+      save: plan => savePlan(state.db, plan),
+      map,
+      onRoutes: routes => {
+        state.plannedRoutes = routes;
+        const names = new Set([...state.records.filter(row => !row.archived).map(row => row.route), ...routes]);
+        $('routes').replaceChildren(...[...names].map(route => new Option(route)));
+      },
+      useStop: stop => {
+        if (state.started || state.editing || state.busy || usingMicrophone) {
+          $('plan-panel').open = true;
+          $('plan-status').textContent = 'Termina la ficha actual antes de elegir otra parada.';
+          $('plan-status').scrollIntoView({block:'center'});
+          return;
+        }
+        const route = $('route').value;
+        if (($('point').value || (route && stop.route && route !== stop.route)) &&
+            !confirm('¿Actualizar el recorrido o punto de la ficha abierta? Revisa los datos de salida.')) return;
+        if (stop.route) $('route').value = stop.route;
+        $('point').value = stop.code;
+        changed();
+        openPanel('registro');
+        showMessage('Punto ' + stop.code + ' previsto. Revisa el recorrido y registra tu ubicación real al llegar.');
+      },
+    }).catch(report);
     renderMapStatus();
     applyDraft(await readDraft(state.db));
     await refresh();
@@ -1269,6 +1300,17 @@ $('new-event').addEventListener('click', () => {
   showMessage('Nueva salida: revisa el recorrido, el protocolo y las condiciones. Se aplicarán a las fichas siguientes.');
 });
 function fillVocabularies() {
+  for (const [id, [label, values]] of Object.entries(HABITAT)) {
+    const group = element('div');
+    const caption = element('label', label);
+    caption.htmlFor = id;
+    const menu = element('select');
+    menu.id = menu.name = id;
+    menu.append(new Option('Sin indicar', ''));
+    for (const [code, name] of Object.entries(values)) menu.append(new Option(name, code));
+    group.append(caption, menu);
+    $('habitat-fields').append(group);
+  }
   const groups = new Map();
   for (const [code, [category, label]] of Object.entries(BREEDING)) {
     if (!groups.has(category)) groups.set(category, document.createElement('optgroup'));

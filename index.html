@@ -102,7 +102,7 @@
       </div>
       <details class="ident-details">
         <summary>Datos de este dispositivo</summary>
-        <p class="hint">Estrato Aves · versión 0.17.2</p>
+        <p class="hint">Estrato Aves · versión 0.18.0</p>
         <p id="storage-status" class="hint" role="status"></p>
         <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
         <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
@@ -262,7 +262,12 @@
               </div>
             </details>
           </fieldset>
-          <div id="threat-field" hidden><label for="threat">Amenaza o evidencia</label><select id="threat" name="threat"><option value="">Sin indicar</option><option value="tala">Tala o pérdida de bosque</option><option value="quema">Quema o incendio</option><option value="caceria">Cacería</option><option value="persecucion">Ave herida, capturada o muerta por personas</option><option value="envenenamiento">Cebo o animal envenenado</option><option value="conflicto">Reporte de ataque a animales domésticos</option><option value="tendido">Tendido eléctrico o choque</option><option value="perros">Perros sueltos</option><option value="mineria">Minería</option><option value="vias">Vía o maquinaria</option><option value="otra">Otra amenaza</option></select></div>
+          <details class="ident-details" id="habitat-details">
+            <summary>Hábitat y perturbaciones<span id="habitat-count"></span></summary>
+            <p class="hint">Observa el entorno de la parada y estima cuánto cielo cubre el dosel sobre ti. Si la niebla o la distancia impiden evaluar, indícalo. Describe la evidencia en notas.</p>
+            <div class="row" id="habitat-fields"></div>
+            <div id="threat-field"><label for="threat">Amenaza o evidencia</label><select id="threat" name="threat"><option value="">Sin indicar</option><option value="tala">Tala o pérdida de bosque</option><option value="quema">Quema o incendio</option><option value="caceria">Cacería</option><option value="persecucion">Ave herida, capturada o muerta por personas</option><option value="envenenamiento">Cebo o animal envenenado</option><option value="conflicto">Reporte de ataque a animales domésticos</option><option value="tendido">Tendido eléctrico o choque</option><option value="perros">Perros sueltos</option><option value="mineria">Minería</option><option value="vias">Vía o maquinaria</option><option value="otra">Otra amenaza</option></select></div>
+          </details>
           <div id="no-detection-hint" hidden></div>
           <label for="notes">Notas de campo</label><textarea id="notes" name="notes" rows="3" maxlength="4000" placeholder="Comportamiento, hábitat o perturbación observada"></textarea>
         </section>
@@ -325,7 +330,32 @@
       <div id="records" class="records"></div>
     </section>
     <section id="mapa" data-view hidden>
-      <div class="intro"><h1>Mapa de observaciones</h1><p>Abre un punto para consultar su ficha, sus fotos y su audio.</p></div>
+      <div class="intro"><h1>Mapa de campo</h1><p>Explora el recorrido o toca una observación para abrir su ficha.</p></div>
+      <details id="plan-panel" class="card ident-details">
+        <summary><span id="plan-title">Planificar salida</span><span id="plan-info">Desde QGIS</span></summary>
+        <p class="hint">En QGIS abre Estrato Aves → Exportar plan de campo. Trae la imagen y los recorridos en un solo archivo o elige un GeoJSON en WGS 84 con puntos y líneas.</p>
+        <div class="actions">
+          <label class="btn primary file-button">Cargar plan<input id="plan-file" type="file" accept=".geojson,.json,application/geo+json,application/json"></label>
+          <span id="plan-name" class="hint"></span>
+        </div>
+        <p class="hint">Hasta 10 MiB por campaña. El plan se guarda solo aquí, fuera del respaldo de fichas y de Drive. Lleva el archivo a cada teléfono. Comprueba los accesos con el guía.</p>
+        <p class="hint" id="plan-status" role="status"></p>
+        <div id="plan-actions" hidden>
+          <div class="actions">
+            <label class="check"><input type="checkbox" id="plan-visible" checked> Mostrar plan</label>
+            <button type="button" id="plan-fit" class="btn subtle">Ver plan</button>
+            <button type="button" id="plan-remove" class="btn subtle">Quitar plan</button>
+          </div>
+          <div id="plan-choose">
+            <label for="plan-stop">Parada prevista</label>
+            <div class="plan-controls">
+              <select id="plan-stop"></select>
+              <button type="button" class="btn primary" id="plan-add" disabled>Usar en ficha</button>
+            </div>
+            <p class="hint">Se copian el recorrido y el código disponibles. Mide la ubicación real al llegar.</p>
+          </div>
+        </div>
+      </details>
       <div class="map-filters card">
         <div><label for="map-search">Buscar</label><input id="map-search" type="search" placeholder="Especie, recorrido o equipo"></div>
         <div><label for="map-source">Fichas</label><select id="map-source"><option value="">Todas</option><option value="local">De este cuaderno</option><option value="shared">Recibidas de Drive</option></select></div>
@@ -340,7 +370,7 @@
               <button id="map-zoom-in" type="button" class="btn subtle" aria-label="Acercar mapa">+</button>
               <button id="map-zoom-out" type="button" class="btn subtle" aria-label="Alejar mapa">−</button>
               <button id="map-locate" type="button" class="btn subtle" aria-label="Mostrar mi ubicación"><span class="symbol" aria-hidden="true">my_location</span></button>
-              <button id="map-fit" type="button" class="btn subtle">Ver puntos</button>
+              <button id="map-fit" type="button" class="btn subtle">Ver fichas</button>
             </div>
           </div>
           <div id="map-surface" class="map-surface" tabindex="0" aria-label="Mapa de puntos. Arrastra o usa las flechas para moverte.">
@@ -348,6 +378,12 @@
             <div id="map-markers"></div>
             <span id="map-scale" class="map-scale"></span>
           </div>
+          <div id="plan-picked" hidden>
+            <span id="picked-label"></span>
+            <button id="picked-add" class="btn primary" type="button">Usar en ficha</button>
+          </div>
+          <div id="plan-key" class="hint" hidden><span>Ruta prevista</span><span>Parada prevista</span></div>
+          <div id="plan-credit" class="hint" hidden></div>
           <div class="map-footer hint" hidden><a id="map-attribution" target="_blank" rel="noopener noreferrer"></a></div>
           <details class="map-point-list"><summary>Buscar un punto en la lista del mapa</summary><div id="map-list"></div></details>
         </div>

@@ -21,6 +21,17 @@ export function mountMap({sumaco = false} = {}) {
   const detail = $('map-detail');
   const view = {lat: 0, lon: 0, scale: 1};
   let base;
+  let plan, picture, stopIndex = -1, selectStop;
+  const planned = () => {
+    if (!plan) return [];
+    const all = [...plan.stops];
+    for (const line of plan.lines) for (const [lon,lat] of line.pairs) all.push({lon,lat});
+    if (plan.image) {
+      const [west,south,east,north] = plan.image.bbox;
+      all.push({lon:west,lat:south},{lon:east,lat:north});
+    }
+    return all;
+  };
   let selected;
   let detailRecord;
   let records = [];
@@ -70,6 +81,13 @@ export function mountMap({sumaco = false} = {}) {
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
       ctx.fillText(lat.toFixed(Math.min(5, Math.max(0, -Math.floor(Math.log10(step))))) + '°', 6, y - 4);
     }
+    if (picture && plan?.image) {
+      const [w,s,e,n] = plan.image.bbox;
+      const [left,top] = project(w,n,width,height);
+      const [right,bottom] = project(e,s,width,height);
+      ctx.drawImage(picture,left,top,right-left,bottom-top);
+      return;
+    }
     if (view.scale < 22 || !base) return;
     for (const line of base.lines) {
       ctx.strokeStyle = line.kind === 'river' ? '#669abb' : '#b29461';
@@ -107,6 +125,39 @@ export function mountMap({sumaco = false} = {}) {
     ctx.scale(density, density);
     paintBase(ctx, width, height);
     const fragment = document.createDocumentFragment();
+    if (plan) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      for (const line of plan.lines) {
+        ctx.beginPath();
+        line.pairs.forEach(([lon,lat],i) => {
+          const [x,y] = project(lon,lat,width,height);
+          if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+        });
+        ctx.lineWidth = 5; ctx.strokeStyle = '#302619ce'; ctx.stroke();
+        ctx.lineWidth = 3; ctx.strokeStyle = '#ffcf64'; ctx.stroke();
+      }
+      ctx.restore();
+      plan.stops.forEach(({lon,lat,code,route},i) => {
+        const [x,y] = project(lon,lat,width,height);
+        if (x < 0 || x > width || y < 0 || y > height) return;
+        const point = element('button','','map-marker planned-stop');
+        point.type = 'button';
+        point.style.left = x + 'px';
+        point.style.top = y + 'px';
+        point.setAttribute('aria-label', 'Parada prevista ' + code + ' ' + route);
+        point.setAttribute('aria-pressed', String(i === stopIndex));
+        // A real record should stay tappable even at a planned stop.
+        if (i === stopIndex) point.style.zIndex = 'auto';
+        point.title = [route,code].filter(Boolean).join(' · ');
+        if (i === stopIndex || view.scale > 40000 && plan.stops.length <= 30) {
+          point.append(element('span',code));
+        }
+        point.onclick = () => selectStop(i);
+        fragment.append(point);
+      });
+    }
     for (const record of shown) {
       const [x, y] = project(record.lon, record.lat, width, height);
       if (x < 10 || x > width - 10 || y < 10 || y > height - 10) continue;
@@ -138,11 +189,11 @@ export function mountMap({sumaco = false} = {}) {
     if (!frame) frame = requestAnimationFrame(draw);
   }
 
-  function fit() {
+  function fit(points = null) {
     const width = surface.clientWidth;
     const height = surface.clientHeight;
     if (!width || !height) return;
-    const points = shown.length ? shown : sumaco ? SUMACO_BOUNDS : WORLD_BOUNDS;
+    if (!points?.length) points = shown.length ? shown : plan ? planned() : sumaco ? SUMACO_BOUNDS : WORLD_BOUNDS;
     let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
     for (const {lon, lat} of points) {
       w = Math.min(w, lon);
@@ -151,8 +202,8 @@ export function mountMap({sumaco = false} = {}) {
       n = Math.max(n, lat);
     }
     const lat = (s + n) / 2;
-    const scl = Math.min((width - 65) / Math.max(.015, (e - w) * Math.max(.05, Math.cos(lat * Math.PI / 180))),
-      (height - 125) / Math.max(.015, n - s));
+    const scl = Math.min((width - 65) / Math.max(plan ? .001 : .015, (e - w) * Math.max(.05, Math.cos(lat * Math.PI / 180))),
+      (height - 125) / Math.max(plan ? .001 : .015, n - s));
     center((w + e) / 2, lat, scl);
     fitted = true;
     redraw();
@@ -245,6 +296,7 @@ export function mountMap({sumaco = false} = {}) {
     shown = records.filter(record => (!source || record.source === source) && query.every(word =>
       normalized([displayName(record), record.name, record.scientific, record.route, record.team, record.notes,
         ...Object.keys(ID_FIELDS).map(key => record[key])].join(' ')).includes(word)));
+    $('map-fit').textContent = shown.length ? 'Ver fichas' : plan ? 'Ver plan' : 'Centrar';
     $('map-count').textContent = shown.length + (shown.length === 1 ? ' ficha' : ' fichas');
     const list = $('map-list');
     list.replaceChildren();
@@ -269,7 +321,7 @@ export function mountMap({sumaco = false} = {}) {
 
   $('map-zoom-in').onclick = () => zoom(1.65);
   $('map-zoom-out').onclick = () => zoom(1 / 1.65);
-  $('map-fit').onclick = fit;
+  $('map-fit').onclick = () => fit();
   $('map-search').addEventListener('input', () => filter(true));
   $('map-source').addEventListener('input', () => filter(true));
   surface.addEventListener('pointerdown', event => {
@@ -307,12 +359,32 @@ export function mountMap({sumaco = false} = {}) {
       const attribution = $('map-attribution');
       attribution.textContent = base.credit;
       attribution.href = base.source;
-      attribution.parentElement.hidden = false;
+      attribution.parentElement.hidden = Boolean(picture && plan?.image);
       redraw();
     }).catch(() => { /* The coordinate grid remains available. */ });
   }
 
   return {
+    onStop(fn) { selectStop = fn; },
+    plan(data, img, index, refit) {
+      plan = data;
+      $('map-fit').textContent = shown.length ? 'Ver fichas' : plan ? 'Ver plan' : 'Centrar';
+      picture = img;
+      $('map-attribution').parentElement.hidden = Boolean(picture && plan?.image) || !base;
+      stopIndex = index;
+      $('plan-key').hidden = !plan || !(plan.lines.length || plan.stops.length);
+      $('plan-key').firstElementChild.hidden = !plan?.lines.length;
+      $('plan-key').lastElementChild.hidden = !plan?.stops.length;
+      if (refit) {
+        fitted = false;
+        fit(planned());
+      } else redraw();
+    },
+    focusStop(stop) {
+      center(stop.lon, stop.lat, Math.max(view.scale,40000));
+      fitted = true;
+      redraw();
+    },
     update(local, shared) {
       const latest = new Map(shared.map(record => [record.uid, {...record, source: 'shared'}]));
       const hadRecords = records.length > 0;
@@ -323,10 +395,10 @@ export function mountMap({sumaco = false} = {}) {
         }
       }
       records = [...latest.values()].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
-      if (!hadRecords && records.length) fitted = false;
+      if (!hadRecords && records.length && !plan) fitted = false;
       filter(!fitted);
     },
-    show() { if (!fitted) fit(); else redraw(); },
+    show() { if (!fitted) fit(planned()); else redraw(); },
     locate(lat, lon, accuracy) {
       here = {lat, lon, accuracy};
       fitted = true;

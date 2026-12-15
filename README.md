@@ -10,6 +10,16 @@ Cuaderno de campo para registrar observaciones de aves y exportarlas a QGIS. Gua
 2. Toca **⋮ → Instalar app**. Si aparece **Instalar y crear acceso directo**, toca esa opción y luego **Instalar**.
 3. Abre Estrato Aves desde su icono y espera a que indique **Listo sin conexión** antes de salir a campo.
 
+## Planificar una salida sin señal · 0.18.0
+
+1. En QGIS usa el [complemento 0.11.0](qgis/Estrato_Aves_QGIS.zip). Prepara en capas separadas las líneas de los recorridos y los puntos de parada. Identifica cada parada con un código único por recorrido. Usa el campo `recorrido` en ambas capas y `punto` en la de paradas. Para cada visita registra también su número en la ficha.
+2. Carga una imagen satelital georreferenciada local, por ejemplo un GeoTIFF autorizado de Sentinel-2. Revisa fecha, nubes, sombras, permisos de redistribución y encuadre. En **Estrato Aves → Exportar plan de campo** selecciona las capas que vas a llevar. Se exportan todos los elementos de esas capas vectoriales, incluso fuera del encuadre. Recorta antes las capas si solo necesitas una parte. La imagen se limita al área de la vista. Registra su fuente y fecha.
+3. Transfiere el archivo .geojson de manera privada a cada teléfono. Abre la campaña, entra en **Mapa → Planificar salida → Cargar plan** y espera la confirmación. En modo avión cierra y vuelve a abrir la app. Comprueba imagen, recorridos y códigos en ese mismo navegador. El plan pertenece al cuaderno local. No se transmite con las fichas ni se incluye en su respaldo. Conserva el archivo original. Si reemplazas o quitas un plan, las fichas permanecen.
+4. Toca un rombo o elige una parada en la lista. **Usar en ficha** copia los identificadores disponibles. Confirma el recorrido, mide la ubicación real y registra la visita. La línea es una referencia preparada en QGIS. Confirma la transitabilidad y el acceso con un guía. No se calcula una probabilidad de avistamiento.
+5. En **Hábitat y perturbaciones** anota la cobertura dominante, el cierre aproximado del dosel, los indicios de perturbación y el cambio frente a una visita anterior. Deja vacío lo no registrado. Distingue «No evaluable» de una evaluación sin indicios. Describe en notas y fotografías lo que sustenta el registro. En QGIS se conservan los campos `cobertura`, `dosel`, `perturbacion`, `cambio_habitat` y `amenaza`. Usa el ZIP privado para trabajar con los originales reservados.
+
+El plan admite un GeoJSON en WGS 84 (longitud y latitud, en ese orden) con Point, LineString y MultiLineString. El complemento acepta capas vectoriales en otros sistemas y las transforma. Si se omite el código de un punto, se usa su orden en el archivo (P1, P2…). Para visitas repetidas asigna códigos estables en QGIS. El límite por archivo es 10 MiB, con 100 líneas, 500 puntos y 30.000 vértices en total. El complemento incrusta una sola imagen JPEG orientada al norte, de hasta 2048 px por lado, con sus límites, crédito y fecha. Es una referencia visual. Para análisis de cobertura, usa las bandas y máscaras del producto original en QGIS. Nunca compartas planes que revelen sitios sensibles.
+
 ## Campañas privadas
 
 En el primer inicio elige **Crear campaña** y conecta la cuenta de Google que recibirá las salidas. Escribe el nombre de la campaña y, si quieres, la zona de trabajo. Para participar en una campaña existente, elige **Unirme a una campaña**, conecta el correo invitado y escanea el QR o pega la invitación. Una vez abierta, la campaña se puede usar sin señal en ese dispositivo.
@@ -24,7 +34,7 @@ Al sincronizar sin señal, la app prepara la salida con las fichas pendientes de
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 
-En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.10.1 ofrece dos opciones.
+En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.11.0 ofrece dos opciones.
 
 - **Conectar con Google…** abre el navegador de la misma computadora. Conecta una cuenta con acceso, elige la carpeta de la campaña y pulsa **Traer fichas a QGIS**. Si el navegador pide permiso de red local, permite la conexión con QGIS. Google gestiona el inicio de sesión. El complemento recibe los paquetes y conserva una copia local con sus fotos y audios. Vuelve a sincronizar para recibir las siguientes salidas.
 - **Usar carpeta local…** lee la campaña desde Drive para escritorio. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto.

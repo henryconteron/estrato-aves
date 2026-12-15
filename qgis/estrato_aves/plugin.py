@@ -10,6 +10,7 @@ from qgis.core import QgsProject, QgsSettings
 
 from .importador import import_package, open_layer
 from .navegador import BrowserSync
+from .plan import exportar_plan_campo
 from .recepcion import DriveReceiver, select_inbox, settings
 
 
@@ -48,6 +49,7 @@ class EstratoAvesPlugin:
         self.iface = iface
         self.action = None
         self.drive_action = None
+        self.plan_action = None
         self.receiver = None
         self.web_sync = None
 
@@ -65,6 +67,9 @@ class EstratoAvesPlugin:
         self.drive_action.setChecked(bool(settings()) and QgsSettings().value("estrato_aves/drive_enabled", True, type=bool))
         self.drive_action.toggled.connect(self.toggle_drive)
         self.iface.addPluginToMenu(MENU, self.drive_action)
+        self.plan_action = QAction("Exportar plan de campo…", self.iface.mainWindow())
+        self.plan_action.triggered.connect(self.export_plan)
+        self.iface.addPluginToMenu(MENU, self.plan_action)
         QgsProject.instance().readProject.connect(self.restart_drive)
         QgsProject.instance().cleared.connect(self.restart_drive)
         if self.drive_action.isChecked():
@@ -81,6 +86,10 @@ class EstratoAvesPlugin:
             self.receiver = None
         self.iface.removePluginMenu(MENU, self.sync_action)
         self.sync_action.deleteLater()
+        if self.plan_action:
+            self.iface.removePluginMenu(MENU, self.plan_action)
+            self.plan_action.deleteLater()
+            self.plan_action = None
         if self.drive_action:
             self.iface.removePluginMenu(MENU, self.drive_action)
             self.drive_action.deleteLater()
@@ -109,6 +118,9 @@ class EstratoAvesPlugin:
     def show_arrival(self, layer, reused):
         label = "Salida disponible" if reused else "Salida recibida de Drive"
         self.iface.messageBar().pushSuccess("Estrato Aves", f"{label}: {layer.featureCount()} ficha(s).")
+
+    def export_plan(self, *_):
+        exportar_plan_campo(self.iface)
 
     def sync_drive(self):
         dialog = QMessageBox(self.iface.mainWindow())

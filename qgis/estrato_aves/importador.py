@@ -65,7 +65,7 @@ FIELDS = (
     *((key, QVariant.Int, label) for key, label in AGE_FIELDS.items()),
     *((key, QVariant.String, CODED_FIELDS[key][0]) for key in ("sexo", "reproduccion", "marca")),
     ("codigo_marca", QVariant.String, "Color o código de la marca"),
-    *((key, QVariant.String, CODED_FIELDS[key][0]) for key in ("tipo_sitio", "amenaza")),
+    *((key, QVariant.String, CODED_FIELDS[key][0]) for key in ("tipo_sitio", "amenaza", "cobertura", "dosel", "perturbacion", "cambio_habitat")),
     ("notas", QVariant.String, "Notas de campo"),
     ("foto_1", QVariant.String, "Foto 1"),
     ("foto_2", QVariant.String, "Foto 2"),
@@ -261,8 +261,9 @@ def open_layer(snapshot):
         if layer.source().split("|subset=")[0] == source:
             if not layer.subsetString():
                 layer.setSubsetString(VISIBLE)
-            _configure(layer, path)
             layer.dataProvider().reloadData()
+            layer.updateFields()
+            _configure(layer, path)
             layer.updateExtents(True)
             layer.triggerRepaint()
             return layer

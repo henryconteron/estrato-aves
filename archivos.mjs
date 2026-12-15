@@ -300,6 +300,7 @@ export const PROTOCOL_PROPERTIES = {
   flightDirection: 'direccion_vuelo', flightHeight: 'altura_vuelo', adults: 'adultos', subadults: 'subadultos',
   juveniles: 'juveniles', unknownAge: 'edad_nd', sex: 'sexo', breeding: 'reproduccion', marked: 'marca',
   markCode: 'codigo_marca', siteType: 'tipo_sitio', threat: 'amenaza',
+  landCover: 'cobertura', canopy: 'dosel', disturbance: 'perturbacion', habitatChange: 'cambio_habitat',
 };
 const NUMERIC_PROPERTIES = new Set(['distanceKm', 'observers', 'adults', 'subadults', 'juveniles', 'unknownAge']);
 

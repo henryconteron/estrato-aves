@@ -508,3 +508,40 @@ input, textarea, select, .chip, .btn { scroll-margin-block: 5rem 10rem; }
   body:has(#registro :is(input,textarea):focus) .save-bar { display: none; }
   body:has(#registro :is(input,textarea):focus) .nav { display: none; }
 }
+
+/* Cuaderno de campo · planificación por campaña */
+#plan-panel { margin: 0 0 .8rem; padding: .2rem 1rem; border: 1px solid #d8decd; }
+#plan-panel[open] { padding-bottom: .9rem; }
+#plan-title { flex: 1; font-family: Gloock, Georgia, serif; font-size: 1.12rem; }
+#plan-info { font-size: .8rem; color: var(--muted); font-weight: 500; }
+#plan-panel .actions { gap: .5rem; }
+#plan-panel .file-button:focus-within { outline: 3px solid var(--clay); }
+#plan-name, #plan-credit { overflow-wrap: anywhere; }
+#plan-status:not(:empty) { padding: .5rem .7rem; border-radius: 7px; background: #f5e9d7; color: var(--ink); }
+#plan-actions { border-top: 1px solid var(--line); }
+#plan-remove { color: #90492e; }
+#plan-choose { padding-top: .35rem; }
+.plan-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .45rem; }
+.plan-controls select { min-width: 0; text-overflow: ellipsis; }
+#plan-panel .btn { font-size: .88rem; }
+#plan-key { display: flex; gap: .5rem 1rem; flex-wrap: wrap; margin-top: .45rem; }
+#plan-key span { display: inline-flex; align-items: center; gap: .42rem; }
+#plan-key span:first-child::before { content: ''; width: 1.25rem; height: 3px; border: 1px solid #71522a; background: #ffcf64; border-radius: 4px; }
+#plan-key span:last-child::before, .map-marker.planned-stop::before { content: ''; display:block; height: 11px; width: 11px; border-radius: 2px; background: #ffcf64; border: 2px solid #583315; transform: rotate(45deg); }
+.map-marker.planned-stop::before { box-shadow: 0 0 0 1.5px #fff; }
+.map-marker.planned-stop span { position: absolute; top: 0; left: 50%; transform: translate(-50%,-60%); background: #fff9eb; color: #542d18; font-size: .77rem; border-radius: 5px; padding: 2px 5px; white-space: nowrap; max-width: 8rem; text-overflow: ellipsis; overflow: hidden; pointer-events: none; }
+#habitat-count { margin-left: auto; }
+#habitat-fields { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; }
+#habitat-fields select { text-overflow: ellipsis; }
+@media (max-width: 540px) {
+  #habitat-fields, .plan-controls { grid-template-columns: minmax(0,1fr); }
+  #plan-info { max-width: 46%; }
+  #plan-panel { padding-inline: .8rem; }
+  #plan-panel .btn { margin-top: .25rem; }
+  #plan-name { font-size: .78rem; }
+  #plan-actions label.check { width: 100%; }
+}
+
+#plan-picked { display: flex; gap: .6rem; align-items: center; justify-content: space-between; padding: .6rem; background: #f8eacc; border-radius: 9px; margin-top: .5rem; scroll-margin-bottom: 6rem; }
+#picked-label { overflow-wrap: anywhere; font-weight: 650; font-size: .91rem; }
+#picked-add { flex-shrink: 0; font-size: .87rem; }

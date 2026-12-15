@@ -86,6 +86,10 @@ test('la ficha 0.16.0 acepta datos de la salida y de la detección y rechaza có
     activity: 'planeo', flightDirection: 'SO', flightHeight: 'sobre_dosel', adults: 2, juveniles: 1, sex: 'nd',
     breeding: 'CF', marked: 'marca_alar', markCode: 'Amarilla 23', siteType: 'posadero'};
   validateRecord(full);
+  validateRecord({...full, landCover:'bosque', canopy:'abierto', disturbance:'ne', habitatChange:'inicial'});
+  for (const key of ['landCover','canopy','disturbance','habitatChange']) {
+    assert.throws(() => validateRecord({...full,[key]:'inventado'}));
+  }
   for (const change of [{protocol: 'helicoptero'}, {rain: '4'}, {startTime: '25:00'}, {observers: 0}, {distanceBand: '10m'},
     {flightDirection: 'NNE'}, {breeding: 'XX'}, {adults: -1}, {markCode: 'x'.repeat(41)}, {adults: 3, juveniles: 1}]) {
     assert.throws(() => validateRecord({...full, ...change}), undefined, JSON.stringify(change));

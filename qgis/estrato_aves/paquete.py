@@ -24,6 +24,11 @@ IDENTIFICATION_FIELDS = {
 
 # Optional protocol fields added in Estrato Aves 0.16.0: coded values with their labels for QGIS.
 CODED_FIELDS = {
+    "cobertura": ("Cobertura dominante", {"bosque": "Bosque", "matorral": "Matorral o regeneración", "pastizal": "Pastizal", "cultivo": "Cultivo", "mosaico": "Mosaico de coberturas", "construido": "Zona intervenida sin vegetación", "agua": "Agua", "otra": "Otra cobertura", "ne": "No evaluable"}),
+    "dosel": ("Cierre del dosel estimado", {"abierto": "Menos del 25 %", "parcial": "25 a menos del 75 %", "cerrado": "75 % o más", "ne": "No evaluable"}),
+    "perturbacion": ("Indicios de perturbación", {"si": "Indicios visibles", "no": "Sin indicios visibles", "ne": "No evaluable"}),
+    "cambio_habitat": ("Cambio frente a la visita previa", {"inicial": "Primera visita", "cambio": "Cambio aparente", "estable": "Sin cambio visible", "ne": "No comparable"}),
+
     "protocolo": ("Protocolo", {"punto": "Conteo en punto fijo", "recorrido": "Recorrido o transecto",
                                 "mirador": "Vigilancia desde mirador o dormidero", "incidental": "Registro ocasional"}),
     "lista_completa": ("Lista completa", {"si": "Sí", "no": "No"}),

@@ -1,5 +1,5 @@
 const DB_NAME = 'estrato-aves';
-export const APP_VERSION = '0.17.2';
+export const APP_VERSION = '0.18.0';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';
@@ -133,7 +133,14 @@ export function sensitiveReason(values) {
 }
 
 // Fields that describe one detection or one site, with their allowed values.
+export const HABITAT = {
+  landCover: ["Cobertura dominante", {"bosque": "Bosque", "matorral": "Matorral o regeneración", "pastizal": "Pastizal", "cultivo": "Cultivo", "mosaico": "Mosaico de coberturas", "construido": "Zona intervenida sin vegetación", "agua": "Agua", "otra": "Otra cobertura", "ne": "No evaluable"}],
+  canopy: ["Cierre del dosel estimado", {"abierto": "Menos del 25 %", "parcial": "25 a menos del 75 %", "cerrado": "75 % o más", "ne": "No evaluable"}],
+  disturbance: ["Indicios de perturbación", {"si": "Indicios visibles", "no": "Sin indicios visibles", "ne": "No evaluable"}],
+  habitatChange: ["Cambio frente a la visita previa", {"inicial": "Primera visita", "cambio": "Cambio aparente", "estable": "Sin cambio visible", "ne": "No comparable"}],
+};
 export const DETAIL_FIELDS = {
+  ...HABITAT,
   distanceBand: ['Distancia', DISTANCES], countWindow: ['Momento del conteo', COUNT_WINDOWS],
   activity: ['Actividad', ACTIVITIES], flightDirection: ['Dirección de vuelo', Object.fromEntries(DIRECTIONS.map(d => [d, d]))],
   flightHeight: ['Altura de vuelo', HEIGHTS], sex: ['Sexo', SEXES], breeding: ['Código de reproducción', BREEDING],
@@ -199,6 +206,12 @@ async function transaction(db, stores, mode, work) {
 }
 
 export const readRecords = db => transaction(db, 'records', 'readonly', tx => requested(tx.objectStore('records').getAll()));
+// A plan belongs to this notebook only. The other key ('active') remains the live draft.
+export const readPlan = db => transaction(db, 'drafts', 'readonly', tx => requested(tx.objectStore('drafts').get('field-plan')));
+export const savePlan = (db, plan) => transaction(db, 'drafts', 'readwrite', tx => {
+  const store = tx.objectStore('drafts');
+  return requested(plan ? store.put(plan, 'field-plan') : store.delete('field-plan'));
+});
 export const readDraft = db => transaction(db, 'drafts', 'readonly', tx => requested(tx.objectStore('drafts').get('active')));
 export const writeDraft = (db, draft) => transaction(db, 'drafts', 'readwrite', tx => requested(tx.objectStore('drafts').put(draft, 'active')));
 export const readShared = db => transaction(db, 'shared', 'readonly', async tx => {
