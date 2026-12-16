@@ -3,8 +3,20 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
 const MARKER = 'campana-v1';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
-const FIELDS = 'id,name,mimeType,appProperties,capabilities(canAddChildren,canShare),ownedByMe,trashed';
+const FIELDS = 'id,name,mimeType,appProperties,capabilities(canAddChildren,canShare),owners(permissionId),ownedByMe,trashed';
 const RECEIPT = 'id,name,parents,sha256Checksum,size,trashed';
+const MAP_NAME = 'estrato-mapa.geojson';
+const MAP_FIELDS = RECEIPT + ',owners(permissionId),lastModifyingUser(permissionId),appProperties';
+async function sha(blob) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function checkMap(f,folder) {
+  if (!folder.ownerId || f.owners?.[0]?.permissionId!==folder.ownerId || f.lastModifyingUser?.permissionId!==folder.ownerId ||
+      !ID.test(f.id) || f.trashed || f.name!==MAP_NAME || !f.parents?.includes(folder.id) || f.appProperties?.estratoMapa!=='v1' ||
+      !/^[a-f0-9]{64}$/.test(f.sha256Checksum) || !(Number(f.size)>0 && Number(f.size)<=10*1024*1024)) {
+    throw Error('No se pudo verificar el plan del propietario. Se conserva el mapa guardado.');
+  }
+}
 const LISTED = RECEIPT + ',description';
 const CHUNK = 8 * 1024 * 1024; // A multiple of 256 KiB, as Drive requires for resumable uploads.
 const INDEX = 'estrato-aves-versiones:';
@@ -141,7 +153,7 @@ export class DriveConnection {
         folder.appProperties?.estratoAves !== MARKER || (!readOnly && !folder.capabilities?.canAddChildren)) {
       throw Error(readOnly ? 'Elige una carpeta de campaña creada por Estrato Aves.' : 'Elige la carpeta de campaña del QR con una cuenta invitada como editora.');
     }
-    return {id: folder.id, name: folder.name, account: this.account, owner: folder.ownedByMe === true};
+    return {id: folder.id, name: folder.name, account: this.account, owner: folder.ownedByMe === true, ownerId: folder.owners?.[0]?.permissionId};
   }
 
   async open(id, readOnly = false) {
@@ -216,6 +228,65 @@ export class DriveConnection {
       pageToken = page.nextPageToken;
     } while (pageToken);
     return receipts;
+  }
+
+  // Only maps written by the folder owner qualify, even when every guest can add observations.
+  async campaignMap(campaign) {
+    if (this.account !== campaign.account) throw Error('Conecta la cuenta de esta campaña.');
+    const folder = await this.open(campaign.id,true);
+    if (!folder.ownerId) throw Error('No se pudo comprobar la propiedad del mapa.');
+    const query = {fields:'nextPageToken,incompleteSearch,files('+MAP_FIELDS+')', pageSize:100,
+      q:"'"+folder.id+"' in parents and trashed = false and name = '"+MAP_NAME+"'"};
+    const files=[];
+    do {
+      const page = await this.data(api('files',query));
+      if (page.incompleteSearch || !Array.isArray(page.files)) throw Error('Falta parte del índice de mapas.');
+      files.push(...page.files.filter(f=>f.name===MAP_NAME && f.owners?.[0]?.permissionId===folder.ownerId));
+      query.pageToken=page.nextPageToken;
+    } while (query.pageToken);
+    if (files.length>1) throw Error('Hay varios mapas principales. El propietario debe conservar solo uno con el nombre '+MAP_NAME+'.');
+    if (!files.length) return null;
+    checkMap(files[0],folder);
+    return files[0];
+  }
+
+  async downloadMap(campaign,meta) {
+    if (this.account!==campaign.account || !ID.test(meta.id)) throw Error('Vuelve a conectar Drive.');
+    const folder=await this.open(campaign.id,true);
+    const file=await this.data(api('files/'+meta.id,{fields:MAP_FIELDS}));
+    checkMap(file,folder);
+    this.verify(file,folder.id,MAP_NAME,meta.sha256Checksum,Number(meta.size));
+    const reply=await this.request(api('files/'+file.id,{alt:'media'}));
+    if (!reply.ok) throw Error('No se pudo descargar el mapa de campaña.');
+    const body=await reply.blob();
+    if (body.size!==Number(file.size) || await sha(body)!==meta.sha256Checksum) throw Error('El mapa ha cambiado. Actualiza de nuevo.');
+    return body;
+  }
+
+  async publishMap(campaign,blob,confirmChange) {
+    const folder=await this.open(campaign.id);
+    if (!folder.owner || this.account!==campaign.account || folder.ownerId!==this.account) throw Error('Solo la cuenta propietaria puede compartir el plan.');
+    if (!blob.size || blob.size>10*1024*1024) throw Error('El plan debe ocupar como máximo 10 MiB.');
+    const digest=await sha(blob);
+    const prior=await this.campaignMap(campaign);
+    if (prior?.sha256Checksum===digest) return prior;
+    if (!await confirmChange(Boolean(prior))) return null;
+    const id=prior?.id || await this.reserveId();
+    const metadata=prior ? {} : {id,name:MAP_NAME,mimeType:'application/geo+json',parents:[folder.id],appProperties:{estratoMapa:'v1'}};
+    const url=UPLOAD+(prior?'/'+id:'')+'?uploadType=resumable&fields='+encodeURIComponent(MAP_FIELDS);
+    const start=await this.request(url,{method:prior?'PATCH':'POST',body:JSON.stringify(metadata),
+      headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/geo+json','X-Upload-Content-Length':String(blob.size)}});
+    if (!start.ok) throw Error('Drive no aceptó el inicio de la publicación.');
+    const session=new URL(start.headers.get('Location') || '/invalid',UPLOAD);
+    if (session.origin!==new URL(UPLOAD).origin || session.pathname!==new URL(url).pathname || !session.searchParams.has('upload_id')) {
+      throw Error('Drive no devolvió una sesión para el mapa.');
+    }
+    const response=await this.uploadChunks(session.href,blob,async()=>{});
+    if (!response.ok) throw Error('Drive no confirmó el mapa. Actualiza antes de volver a intentarlo.');
+    const meta=await response.json();
+    this.verify(meta,folder.id,MAP_NAME,digest,blob.size);
+    checkMap(meta,folder);
+    return meta;
   }
 
   async historicalPackage(campaign, receipt) {

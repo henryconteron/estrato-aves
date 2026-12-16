@@ -12,12 +12,15 @@
 <body>
   <header class="top"><div class="wrap top-inner"><div class="brand"><img src="recursos/icon-192.png" width="32" height="32" alt=""><strong>Estrato Aves</strong></div></div></header>
   <main class="wrap"><section class="campaign-entry">
-    <div class="intro"><h1>Sincronizar con QGIS</h1><p>Abre la cuenta que tiene acceso a la campaña. QGIS recibirá las fichas y sus adjuntos en esta computadora.</p></div>
+    <div class="intro"><h1>Sincronizar con QGIS</h1><p>Abre la cuenta que tiene acceso a la campaña. Como propietario puedes compartir el mapa con el equipo. También puedes traer las fichas y sus adjuntos a esta computadora.</p></div>
     <div class="card">
       <button class="btn primary" type="button" id="connect" disabled>Conectar con Google</button>
       <p id="account" class="hint"></p>
       <button class="btn subtle" type="button" id="choose" hidden>Elegir campaña en Drive</button>
       <p id="campaign" class="hint"></p>
+      <p id="map-info" class="hint"></p>
+      <label id="manual-map" hidden class="btn subtle file-button">Elegir otro plan de QGIS<input type="file" id="map-upload" accept=".json,.geojson,application/geo+json,application/json"></label>
+      <button class="btn primary" type="button" id="send-map" hidden>Compartir plan con la campaña</button>
       <button class="btn primary" type="button" id="transfer" hidden>Traer fichas a QGIS</button>
       <p id="status" role="status">Preparando la conexión…</p>
     </div>

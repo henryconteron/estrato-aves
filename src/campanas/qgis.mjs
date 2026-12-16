@@ -1,3 +1,4 @@
+import {parsePlan,decodePlan,encodePlan,MAX_PLAN} from '../../plan.mjs';
 import {authorizeDrive, loadDriveSdk} from './drive.mjs';
 
 const $ = id => document.getElementById(id);
@@ -33,13 +34,51 @@ function action(id, fn) {
   });
 }
 
+let plan;
+async function prepare(raw) {
+  if (!raw || new Blob([raw]).size>MAX_PLAN) throw Error('El plan supera los 10 MiB.');
+  plan=parsePlan(raw);
+  await decodePlan(plan);
+  $('map-info').textContent=[plan.lines.length+' tramos',plan.stops.length+' paradas',
+    plan.image && 'fondo · '+plan.image.fecha,plan.grid && plan.grid.name+' ('+plan.grid.unit+')'].filter(Boolean).join(' · ');
+}
+function buttons() {
+  $('send-map').hidden=!(campaign?.owner && plan);
+  $('manual-map').hidden=!campaign?.owner;
+  $('map-upload').disabled=false;
+}
+$('map-upload').onchange=async event=>{
+  const file=event.target.files[0];
+  if (!file) return;
+  plan=null;
+  $('send-map').hidden=true;
+  $('map-info').textContent='';
+  try {
+    if (file.size>MAX_PLAN) throw Error('El plan supera los 10 MiB.');
+    await prepare(await file.text());
+    status('Revisa el plan antes de compartirlo.');
+  } catch (e) { plan=null;status(e.message); }
+  finally { buttons(); event.target.value=''; }
+};
+action('send-map',async()=>{
+  const target=campaign;
+  const body=encodePlan(plan);
+  $('map-upload').disabled=true;
+  try {
+    const saved=await connection.publishMap(target,body,prior=>confirm((prior?'¿Actualizar el mapa':'¿Compartir el mapa')+' de «'+target.name+'»? El equipo podrá descargarlo, también para usar sin conexión. Revisa los sitios sensibles.'));
+    status(saved?'Mapa verificado en Drive. El equipo lo recibe al conectar la campaña.':'Se canceló la publicación.');
+  } finally { buttons(); }
+});
+
 action('connect', async () => {
   connection = campaign = null;
+  buttons();
   $('choose').hidden = $('transfer').hidden = true;
   $('account').textContent = $('campaign').textContent = '';
   const next = await authorizeDrive(config.clientId);
   await next.identify();
-  await local('conectar');
+  const {fieldMap}=await local('conectar');
+  if (fieldMap) await prepare((await local('mapa')).geojson);
   connection = next;
   $('account').textContent = next.email;
   $('connect').textContent = 'Cambiar cuenta';
@@ -49,13 +88,15 @@ action('connect', async () => {
 
 action('choose', async () => {
   campaign = null;
+  buttons();
   $('campaign').textContent = '';
   $('transfer').hidden = true;
   const id = await connection.pickFolder(config, 'Elige la carpeta de campaña para QGIS');
   campaign = await connection.open(id, true);
   $('campaign').textContent = campaign.name;
   $('transfer').hidden = false;
-  status('Con la campaña seleccionada, ya puedes traer sus fichas.');
+  buttons();
+  status(campaign.owner?'Puedes compartir el plan o traer las fichas de la campaña.':'Puedes traer las fichas. Solo quien creó la campaña puede publicar el plan.');
 });
 
 action('transfer', async () => {

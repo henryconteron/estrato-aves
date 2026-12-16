@@ -84,7 +84,9 @@ class LocalHandler(BaseHTTPRequestHandler):
             elif self.path == "/importar" and not size and session.folder:
                 result = session.finish()
             elif self.path == "/conectar" and not size:
-                result = {"connected": True}
+                result = {"connected": True, "fieldMap": bool(session.field_map)}
+            elif self.path == "/mapa" and not size and session.field_map:
+                result = {"geojson": session.field_map}
             else:
                 raise ValueError("Solicitud de sincronización inválida.")
         except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
@@ -98,9 +100,10 @@ class LocalHandler(BaseHTTPRequestHandler):
 class BrowserSync(QObject):
     import_requested = pyqtSignal(object)
 
-    def __init__(self, root=None):
+    def __init__(self, root=None, field_map=None):
         super().__init__()
         self.root = Path(root or CONFIG.parent / "Campañas web")
+        self.field_map = field_map
         self.key = secrets.token_urlsafe(32)
         self.lock = Lock()
         self.active = True

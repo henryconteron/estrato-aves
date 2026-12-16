@@ -102,7 +102,7 @@
       </div>
       <details class="ident-details">
         <summary>Datos de este dispositivo</summary>
-        <p class="hint">Estrato Aves · versión 0.18.0</p>
+        <p class="hint">Estrato Aves · versión 0.19.0</p>
         <p id="storage-status" class="hint" role="status"></p>
         <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
         <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
@@ -338,7 +338,8 @@
           <label class="btn primary file-button">Cargar plan<input id="plan-file" type="file" accept=".geojson,.json,application/geo+json,application/json"></label>
           <span id="plan-name" class="hint"></span>
         </div>
-        <p class="hint">Hasta 10 MiB por campaña. El plan se guarda solo aquí, fuera del respaldo de fichas y de Drive. Lleva el archivo a cada teléfono. Comprueba los accesos con el guía.</p>
+        <p class="hint">Hasta 10 MiB. Cargar un archivo lo guarda en este dispositivo. Si eres propietario, puedes compartirlo con tu campaña. Conserva el original aparte del respaldo de fichas.</p>
+        <button class="btn subtle" id="publish-plan" type="button" hidden>Compartir plan con la campaña</button>
         <p class="hint" id="plan-status" role="status"></p>
         <div id="plan-actions" hidden>
           <div class="actions">
@@ -376,12 +377,26 @@
           <div id="map-surface" class="map-surface" tabindex="0" aria-label="Mapa de puntos. Arrastra o usa las flechas para moverte.">
             <canvas id="map-background" aria-hidden="true"></canvas>
             <div id="map-markers"></div>
+            <span id="map-cross" hidden aria-hidden="true"></span>
             <span id="map-scale" class="map-scale"></span>
           </div>
           <div id="plan-picked" hidden>
             <span id="picked-label"></span>
             <button id="picked-add" class="btn primary" type="button">Usar en ficha</button>
           </div>
+          <details id="measure">
+            <summary>Medir y consultar capas</summary>
+            <p id="measure-position"></p>
+            <div class="actions">
+              <button type="button" class="btn primary" id="measure-add">Añadir punto</button>
+              <button type="button" class="btn subtle" id="measure-undo">Deshacer</button>
+              <button type="button" class="btn subtle" id="measure-clear">Limpiar</button>
+            </div>
+            <select id="measure-route" aria-label="Medir un recorrido" hidden></select>
+            <p id="measure-output" role="status"></p>
+            <p class="hint" id="measure-source"></p>
+            <p class="hint">Medidas temporales y aproximadas. El área cierra el trazado en línea recta. Evita cruzar segmentos. Las cifras del ráster corresponden a celdas muestreadas.</p>
+          </details>
           <div id="plan-key" class="hint" hidden><span>Ruta prevista</span><span>Parada prevista</span></div>
           <div id="plan-credit" class="hint" hidden></div>
           <div class="map-footer hint" hidden><a id="map-attribution" target="_blank" rel="noopener noreferrer"></a></div>
@@ -400,6 +415,10 @@
             <input id="codigo-invitacion" type="password" autocomplete="off" maxlength="90" autocapitalize="off" spellcheck="false">
             <button type="button" id="activar-invitacion" class="btn subtle">Activar invitación</button>
             <p id="estado-invitacion" class="hint" role="status"></p>
+          </div>
+          <div id="auto-options" hidden>
+            <label class="check"><input type="checkbox" id="auto-send"> Enviar al guardar en este cuaderno</label>
+            <p class="hint" id="auto-note">Con la app abierta y Drive conectado, los próximos cambios se enviarán al recuperar señal. Las fichas anteriores se envían aparte.</p>
           </div>
           <p id="sync-summary" class="sync-summary" role="status"></p>
           <p id="drive-status" class="hint" role="status"></p>

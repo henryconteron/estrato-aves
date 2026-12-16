@@ -1,3 +1,4 @@
+import {instrument} from './calculos.mjs';
 import {CERTAINTIES, ID_FIELDS, REVIEWS, observationTitle as displayName, PROTOCOLS, CONDITIONS, DETAIL_FIELDS, AGE_FIELDS} from './cuaderno.mjs';
 
 const $ = id => document.getElementById(id);
@@ -21,13 +22,14 @@ export function mountMap({sumaco = false} = {}) {
   const detail = $('map-detail');
   const view = {lat: 0, lon: 0, scale: 1};
   let base;
+  const measure = instrument({redraw,centerPoint:()=>[view.lon,view.lat],recenter:p=>fit(p.map(([lon,lat])=>({lon,lat})))});
   let plan, picture, stopIndex = -1, selectStop;
   const planned = () => {
     if (!plan) return [];
     const all = [...plan.stops];
     for (const line of plan.lines) for (const [lon,lat] of line.pairs) all.push({lon,lat});
-    if (plan.image) {
-      const [west,south,east,north] = plan.image.bbox;
+    for (const layer of [plan.image,plan.grid].filter(Boolean)) {
+      const [west,south,east,north] = layer.bbox;
       all.push({lon:west,lat:south},{lon:east,lat:north});
     }
     return all;
@@ -180,6 +182,7 @@ export function mountMap({sumaco = false} = {}) {
       ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2);
       ctx.fillStyle = '#2f6fb0'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
     }
+    measure.paint(ctx,(lon,lat)=>project(lon,lat,width,height));
     markers.replaceChildren(fragment);
     const km = 100 * 111.32 / view.scale;
     $('map-scale').textContent = km < 1 ? Math.round(km * 1000) + ' m' : km.toLocaleString('es-EC', {maximumFractionDigits: 1}) + ' km';
@@ -236,6 +239,7 @@ export function mountMap({sumaco = false} = {}) {
     for (const [label, value] of [
       ['Fecha', date.format(new Date(record.observedAt))],
       ['Procedencia', record.source === 'local' ? 'Este cuaderno' : 'Drive'],
+      ['Punto', record.point], ['Visita',record.visit], ['Observador',record.observer],
       ['Propuesta de campo', record.revision_id && [record.name, record.scientific].filter(Boolean).join(' · ')],
       ['Confianza de campo', CERTAINTIES[record.certainty]], ['Detección', detection[record.detection]],
       ...Object.entries(ID_FIELDS).map(([key, [label]]) => [label, key === 'revision_id' && record.kind === 'ave'
@@ -294,14 +298,14 @@ export function mountMap({sumaco = false} = {}) {
     const query = normalized($('map-search').value).split(/\s+/);
     const source = $('map-source').value;
     shown = records.filter(record => (!source || record.source === source) && query.every(word =>
-      normalized([displayName(record), record.name, record.scientific, record.route, record.team, record.notes,
+      normalized([displayName(record), record.name, record.scientific, record.route, record.point, record.visit, record.team, record.notes,
         ...Object.keys(ID_FIELDS).map(key => record[key])].join(' ')).includes(word)));
     $('map-fit').textContent = shown.length ? 'Ver fichas' : plan ? 'Ver plan' : 'Centrar';
     $('map-count').textContent = shown.length + (shown.length === 1 ? ' ficha' : ' fichas');
     const list = $('map-list');
     list.replaceChildren();
     for (const record of shown) {
-      const button = element('button', displayName(record) + ' · ' + record.route + (record.team ? ' · ' + record.team : ''), 'btn subtle');
+      const button = element('button', displayName(record) + ' · ' + [record.route,record.point,record.visit].filter(Boolean).join(' · ') + (record.team ? ' · ' + record.team : ''), 'btn subtle');
       button.type = 'button';
       button.addEventListener('click', () => {
         center(record.lon, record.lat, Math.max(view.scale, 2000));
@@ -367,6 +371,7 @@ export function mountMap({sumaco = false} = {}) {
   return {
     onStop(fn) { selectStop = fn; },
     plan(data, img, index, refit) {
+      if (data !== plan) measure.set(data);
       plan = data;
       $('map-fit').textContent = shown.length ? 'Ver fichas' : plan ? 'Ver plan' : 'Centrar';
       picture = img;

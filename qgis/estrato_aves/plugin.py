@@ -120,7 +120,22 @@ class EstratoAvesPlugin:
         self.iface.messageBar().pushSuccess("Estrato Aves", f"{label}: {layer.featureCount()} ficha(s).")
 
     def export_plan(self, *_):
-        exportar_plan_campo(self.iface)
+        resultado = exportar_plan_campo(self.iface)
+        if not resultado or not resultado.ok:
+            return
+        if QMessageBox.question(self.iface.mainWindow(), "Mapa de campaña",
+                                "¿Abrir Drive para compartir este plan con una campaña? "
+                                "Confirma la carpeta y la publicación en el navegador.",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            try:
+                with Path(resultado.ruta).open("rb") as archivo:
+                    datos = archivo.read(10 * 1024 * 1024 + 1)
+                if len(datos) != resultado.tamano:
+                    raise OSError("El plan cambió. Vuelve a exportarlo.")
+                self.open_browser(datos.decode("utf-8"))
+            except (OSError, UnicodeError) as exc:
+                self.iface.messageBar().pushWarning("Estrato Aves", str(exc))
 
     def sync_drive(self):
         dialog = QMessageBox(self.iface.mainWindow())
@@ -134,16 +149,19 @@ class EstratoAvesPlugin:
         if dialog.clickedButton() == local:
             self.sync_local()
         elif dialog.clickedButton() == online:
-            try:
-                if self.web_sync:
-                    self.web_sync.close()
-                self.web_sync = BrowserSync()
-                if not QDesktopServices.openUrl(QUrl(self.web_sync.url())):
-                    self.web_sync.close()
-                    raise OSError("No se pudo abrir el navegador predeterminado.")
-                self.iface.messageBar().pushInfo("Estrato Aves", "Elige la cuenta y la campaña en el navegador. Mantén QGIS abierto.")
-            except OSError as exc:
-                self.iface.messageBar().pushWarning("Estrato Aves", str(exc))
+            self.open_browser()
+
+    def open_browser(self, field_map=None):
+        try:
+            if self.web_sync:
+                self.web_sync.close()
+            self.web_sync = BrowserSync(field_map=field_map)
+            if not QDesktopServices.openUrl(QUrl(self.web_sync.url())):
+                self.web_sync.close()
+                raise OSError("No se pudo abrir el navegador predeterminado.")
+            self.iface.messageBar().pushInfo("Estrato Aves", "Elige la cuenta y la campaña en el navegador. Mantén QGIS abierto.")
+        except OSError as exc:
+            self.iface.messageBar().pushWarning("Estrato Aves", str(exc))
 
     def sync_local(self):
         current = settings()

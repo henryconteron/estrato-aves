@@ -4,17 +4,18 @@ import {
   readOutbox, readRecords, readShared, recoverRecords, saveRecord, setArchived, sharedIds, writeDraft, observationTitle,
   reserveDriveFile, checkQueued, currentSelection, eraseNotebooks, unsentRecords, indexReceipt, rememberDelivery, replaceQueued,
   APP_VERSION, sentVersions, sensitiveReason, SENSITIVE_FIELDS, deliveryStates, BREEDING, FLYING, AGE_FIELDS, PROTOCOLS, CONDITIONS,
-  HABITAT, readPlan, savePlan, ACTIVITIES, DISTANCES, COUNT_WINDOWS, HEIGHTS, SEXES, MARKS, SITES, THREATS,
+  HABITAT, autoSend, setAutoSend, readPlan, savePlan, ACTIVITIES, DISTANCES, COUNT_WINDOWS, HEIGHTS, SEXES, MARKS, SITES, THREATS,
 } from './cuaderno.mjs';
 import {guia} from './guia.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions, selectFromPackage, packageDigest} from './archivos.mjs';
-import {setupPlan} from './plan.mjs';
+import {pullCampaignMap} from './src/campanas/mapa.mjs';
+import {setupPlan,encodePlan} from './plan.mjs';
 import {mountMap} from './mapa.mjs';
 import {averageFixes} from './gps.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, driveReady, alreadyUploaded, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
+import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, mapConnection, driveReady, alreadyUploaded, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -525,9 +526,10 @@ async function submit(event) {
     await saveRecord(state.db, record, state.editing?.revision || 0, {fields: carry});
     state.carry = null;
     applyDraft(null, carry);
+    const automatic=await queueCurrent(record);
     $('draft-status').textContent = 'Ficha guardada';
     showMessage('Ficha guardada en este dispositivo.' + (record.restricted ? ' Ubicación reservada.' : '') +
-      (wasQueued ? ' La revisión anterior queda fuera de la cola. Pulsa Enviar para compartir los cambios.' : '') +
+      (automatic || (wasQueued ? ' La revisión anterior queda fuera de la cola. Pulsa Enviar para compartir los cambios.' : '')) +
       (shared && record.restricted ? ' Revisa quién tiene acceso a copias anteriores en Drive y QGIS.' : ''), false,
       {label: 'Ver mis fichas', run: () => openPanel('fichas')});
     if (matchMedia('(max-width: 740px)').matches) window.scrollTo(0, 0);
@@ -639,7 +641,9 @@ async function archive(record, archived) {
   try {
     await setArchived(state.db, record.uid, archived);
     await refresh();
+    const automatic=await queueCurrent(state.records.find(r=>r.uid===record.uid));
     drainOutbox();
+    if (automatic) {showMessage((archived?'Ficha archivada.':'Ficha recuperada.')+automatic);return;}
     if (archived) showMessage(activeCampaign && sentVersions(state.outbox).has(record.uid)
       ? 'Ficha archivada. Pulsa Enviar para actualizar QGIS. Las copias previas se conservan.' : 'Ficha archivada.', false, {label: 'Deshacer', run: () => archive(record, false)});
     else showMessage('Ficha recuperada.');
@@ -730,34 +734,55 @@ async function refresh() {
 }
 
 function renderMapStatus(message = '') {
+  const cache = state.shared;
   if (activeCampaign) {
-    $('map-status').textContent = 'Mapa del cuaderno de este dispositivo. Los paquetes compartidos están en Drive.';
+    $('map-refresh').textContent=driveReady() || !navigator.onLine ? 'Actualizar desde Drive' : 'Conectar Drive';
+    $('publish-plan').hidden=!activeCampaign.owner;
+    const own=new Set(state.records.map(r=>r.uid));
+    const received=cache?.records.filter(r=>!own.has(r.uid)).length || 0;
+    const last=cache ? received+' fichas de otros dispositivos disponibles sin señal · '+displayTime.format(new Date(cache.syncedAt)) :
+      'Verás tus fichas y las que comparta el equipo al sincronizar.';
+    $('map-status').textContent=[message || (!navigator.onLine ? 'Sin señal.' : !driveReady() ? 'Conecta tu cuenta para ver novedades.' : ''), last].filter(Boolean).join(' ');
     return;
   }
-  const cache = state.shared;
   const last = cache ? cache.records.length + ' fichas de Drive guardadas para usar sin señal. ' +
     'Última actualización: ' + displayTime.format(new Date(cache.syncedAt)) :
     'Aún falta descargar las fichas de Drive para consultarlas sin señal.';
   $('map-status').textContent = [message, last].filter(Boolean).join(' ');
 }
 
-async function updateSharedMap() {
-  if (!state.db || activeCampaign) return;
+async function updateSharedMap(force=false) {
+  if (!state.db) return;
+  if (state.publishing) return;
   if (state.downloadingMap) { state.pullAgain = true; return; }
-  if (!navigator.onLine) {
-    renderMapStatus('Sin conexión.');
+  if (!navigator.onLine || activeCampaign && !driveReady()) {
+    renderMapStatus();
     return;
   }
   state.downloadingMap = true;
   $('map-refresh').disabled = true;
-  renderMapStatus('Consultando la bandeja de Drive…');
+  renderMapStatus('Consultando Drive…');
   try {
-    state.shared = await pullSharedMap(state.db, safe => {
-      state.shared = safe;
-      map?.update(state.records, safe.records);
-    });
-    map?.update(state.records, state.shared.records);
-    renderMapStatus();
+    if (activeCampaign) {
+      const connection=mapConnection(), messages=[];
+      try {
+        const meta=await connection.campaignMap(activeCampaign);
+        const info=await state.planner?.receive(meta,()=>connection.downloadMap(activeCampaign,meta),force===true);
+        if (info) messages.push(info);
+      } catch (e) { messages.push(e.message); }
+      try {
+        state.shared=await pullCampaignMap(state.db,connection,activeCampaign);
+        map?.update(state.records,state.shared.records);
+      } catch (e) { messages.push(e.message); }
+      renderMapStatus(messages.join(' '));
+    } else {
+      state.shared = await pullSharedMap(state.db, safe => {
+        state.shared = safe;
+        map?.update(state.records, safe.records);
+      });
+      map?.update(state.records, state.shared.records);
+      renderMapStatus();
+    }
   } catch {
     renderMapStatus('Drive no está disponible en este momento.');
   } finally {
@@ -769,6 +794,28 @@ async function updateSharedMap() {
     }
   }
 }
+
+$('publish-plan').onclick=async()=>{
+  const plan=state.planner?.current(), status=$('plan-status');
+  if (!plan) { status.textContent='Carga primero un plan de QGIS.';return; }
+  if (!navigator.onLine) { status.textContent='El plan está guardado aquí. Conéctate para compartirlo.';return; }
+  if (!driveReady()) { openPanel('campanas');return; }
+  const buttons=['publish-plan','plan-file','plan-remove'].map($);
+  buttons.forEach(b=>b.disabled=true);
+  state.publishing=true;
+  try {
+    const drive=mapConnection();
+    const saved=await drive.publishMap(activeCampaign,encodePlan(plan),prior=>confirm(
+      (prior?'¿Reemplazar el plan':'¿Compartir el plan')+' de «'+activeCampaign.name+'»? Todos los invitados podrán guardarlo sin señal. Revisa rutas y lugares sensibles.'));
+    if (saved && state.planner.current()===plan) {
+      await savePlan(state.db,{...plan,digest:saved.sha256Checksum});
+      plan.digest=saved.sha256Checksum;
+      $('plan-name').textContent='Plan de la campaña · disponible sin señal';
+    }
+    status.textContent=saved?'Mapa verificado en Drive. El equipo lo recibirá al conectar.':'Publicación cancelada.';
+  } catch (e) { status.textContent=e.message; }
+  finally { state.publishing=false;buttons.forEach(b=>b.disabled=false); }
+};
 
 function exportSelection(records, forDrive = false, outbox = state.outbox, route = $('export-route').value) {
   const inRoute = record => !route || record.route === route;
@@ -943,7 +990,7 @@ async function drainOutbox() {
     }
     if (failure) throw failure;
     state.driveNotice = pending.length && !sent ? 'Cola revisada. Si hay cambios pendientes, pulsa Enviar.' : '';
-    if (!$('mapa').hidden) updateSharedMap();
+    if (activeCampaign || !$('mapa').hidden) updateSharedMap();
   } catch (error) {
     state.driveNotice = error?.message || 'El envío sigue pendiente.';
     retry = !error.manual && navigator.onLine && (!activeCampaign || driveReady());
@@ -956,6 +1003,34 @@ async function drainOutbox() {
     }
   }
 }
+
+async function queueCurrent(record) {
+  if (!activeCampaign || !$('auto-send').checked || !record) return '';
+  try {
+    if (!await autoSend(state.db)) { $('auto-send').checked=false; return ''; }
+    const history=await readOutbox(state.db);
+    const {selected}=exportSelection([record],true,history,'');
+    if (!selected.length || !unsentRecords(selected,history).length) return '';
+    const blob=await makeGpsPackage(selected,'',{shared:true});
+    const digest=await packageDigest(blob);
+    await enqueueUpload(state.db,{digest,blob,route:'',enqueuedAt:new Date().toISOString()},selected,false);
+    await refreshOutbox();
+    return ' Cambio en cola para la campaña.';
+  } catch {
+    return ' No se pudo preparar el envío. La ficha está guardada. Reintenta desde Enviar.';
+  }
+}
+
+$('auto-send').onchange=async()=>{
+  const check=$('auto-send');
+  check.disabled=true;
+  try {
+    if (check.checked && !confirm('¿Enviar a «'+activeCampaign.name+'» las fichas que guardes o edites desde ahora en este cuaderno? Las ordinarias incluyen posición, fotos y audio. Las reservadas se comparten resumidas.')) check.checked=false;
+    await setAutoSend(state.db,check.checked);
+    $('auto-note').textContent=check.checked?'Con la app abierta y Drive conectado, la cola se enviará al recuperar señal.':'Envío manual. Lo que ya esté en cola seguirá pendiente de envío.';
+  } catch(e) {check.checked=false;report(e);}
+  finally {check.disabled=false;}
+};
 
 async function runExport(kind) {
   if (!state.db || state.busy) return;
@@ -1029,7 +1104,7 @@ async function restore(file, example = false) {
 function showNetwork() {
   $('network').textContent = navigator.onLine ? 'Con conexión' : 'Sin conexión';
   $('network').toggleAttribute('data-offline', !navigator.onLine);
-  $('map-refresh').disabled = !navigator.onLine || state.downloadingMap || Boolean(activeCampaign);
+  $('map-refresh').disabled = !navigator.onLine || state.downloadingMap;
 }
 
 function setupInvitation() {
@@ -1164,9 +1239,13 @@ async function start() {
       form.inert = true;
       showMessage('El cuaderno se actualizó en otra pestaña. Vuelve a abrirlo para continuar.', true);
     };
+    if (activeCampaign) {
+      $('auto-options').hidden=false;
+      $('auto-send').checked=Boolean(await autoSend(state.db));
+    }
     state.shared = await readShared(state.db);
     map = mountMap({sumaco: isSumacoCampaign});
-    await setupPlan({
+    state.planner=await setupPlan({
       read: () => readPlan(state.db),
       save: plan => savePlan(state.db, plan),
       map,
@@ -1201,6 +1280,7 @@ async function start() {
     form.inert = false;
     openPanel(location.hash.slice(1) || 'registro', false);
     protectStorage();
+    if (activeCampaign && driveReady() && $('mapa').hidden) updateSharedMap();
   } catch (error) { report(error); }
 }
 
@@ -1463,7 +1543,7 @@ $('reconnect').addEventListener('click', () => {
   $('campaign-connect').scrollIntoView({block:'center'});
   $('campaign-connect').focus({preventScroll:true});
 });
-$('map-refresh').addEventListener('click', updateSharedMap);
+$('map-refresh').addEventListener('click', () => activeCampaign && !driveReady() ? openPanel('campanas') : updateSharedMap(true));
 $('map-locate').addEventListener('click', () => {
   if (!navigator.geolocation || !window.isSecureContext) {
     $('map-status').textContent = 'La ubicación del teléfono no está disponible en esta página.';
@@ -1540,10 +1620,9 @@ async function openNotebook() {
     $('comparison-scope').textContent = 'Catálogo inicial de ' + localSpeciesCount + ' especies registradas en Wildsumaco y alrededores. Compara los rasgos que escribiste.';
   }
   if (activeCampaign) {
-    $('map-refresh').hidden = true;
+    $('map-refresh').hidden = false;
     $('restricted-help').textContent = 'La campaña recibe un resumen con ubicación aproximada (cuadrícula de 1,1 km), con hora oculta y sin nombres, notas, fotos ni audio. Conserva el original en un respaldo privado. Reservar no borra las copias ya enviadas.';
-    $('map-source').parentElement.hidden = true;
-    $('map-source').closest('.map-filters').classList.add('single');
+    $('map-source').parentElement.hidden = false;
     $('drive-help').textContent = 'Pulsa Enviar después de guardar o editar. La cola se reintenta con señal y Google conectado. Las fichas reservadas viajan resumidas, sin adjuntos. Archivar oculta la ficha al sincronizar la capa de campaña. Las copias previas permanecen en Drive y QGIS.';
   }
   await start();
@@ -1552,9 +1631,9 @@ setupCampaigns({
   openPanel,
   pendingCount: () => ({pending: state.db ? renderPending() : 0, queued: pendingPackages()}),
   firstBook: openNotebook,
-  retry: drainOutbox,
+  retry: () => { drainOutbox(); if (activeCampaign && driveReady()) updateSharedMap(); },
   eraseLocal: async (keys, onBlocked) => {
-    if (state.busy || state.sending || state.downloadingMap) throw Error('Hay una operación en curso. Espera a que termine y vuelve a intentarlo.');
+    if (state.busy || state.sending || state.publishing || state.downloadingMap) throw Error('Hay una operación en curso. Espera a que termine y vuelve a intentarlo.');
     clearTimeout(draftTimer);
     clearTimeout(retryTimer);
     form.inert = true;
@@ -1564,7 +1643,7 @@ setupCampaigns({
   },
   beforeSwitch: async () => {
     if (!activeCampaign && !legacyOpen) return;
-    if (!state.db || state.busy || state.sending || state.downloadingMap) throw Error('Espera a que termine la operación antes de cambiar de cuaderno.');
+    if (!state.db || state.busy || state.sending || state.publishing || state.downloadingMap) throw Error('Espera a que termine la operación antes de cambiar de cuaderno.');
     if (state.dirty) {
       clearTimeout(draftTimer);
       await storeDraft();
@@ -1593,5 +1672,5 @@ async function findLocalNotebook() {
 }
 findLocalNotebook().catch(report);
 setInterval(() => {
-  if (!$('mapa').hidden && !document.hidden && navigator.onLine) updateSharedMap();
+  if (!document.hidden && navigator.onLine && (!$('mapa').hidden || activeCampaign && driveReady())) updateSharedMap();
 }, 30000);

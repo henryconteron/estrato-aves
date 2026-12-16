@@ -197,7 +197,7 @@ function qgisTime(value) {
 }
 
 // Packages produced by this app contain uncompressed local members, then the central directory.
-async function* storedMembers(blob) {
+export async function* storedMembers(blob) {
   let offset = 0;
   while (offset < blob.size) {
     const header = new DataView(await blob.slice(offset, offset + 30).arrayBuffer());

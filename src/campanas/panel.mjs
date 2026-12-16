@@ -180,6 +180,11 @@ export async function sendCampaign(upload, assignId, check) {
   return connection.send(activeCampaign, upload, assignId, check);
 }
 
+export function mapConnection() {
+  if (!driveReady()) throw Error('Conecta Drive en Campañas para actualizar el mapa.');
+  return connection;
+}
+
 export function historicalPackage(receipt) {
   if (!connection?.ready) throw Error('Conecta Drive en Campañas una vez para reconocer las fichas enviadas con la versión anterior.');
   return connection.historicalPackage(activeCampaign, receipt);

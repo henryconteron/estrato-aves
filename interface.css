@@ -545,3 +545,18 @@ input, textarea, select, .chip, .btn { scroll-margin-block: 5rem 10rem; }
 #plan-picked { display: flex; gap: .6rem; align-items: center; justify-content: space-between; padding: .6rem; background: #f8eacc; border-radius: 9px; margin-top: .5rem; scroll-margin-bottom: 6rem; }
 #picked-label { overflow-wrap: anywhere; font-weight: 650; font-size: .91rem; }
 #picked-add { flex-shrink: 0; font-size: .87rem; }
+
+#map-cross { position:absolute; inset:50% auto auto 50%; width:34px; height:34px; transform:translate(-50%,-50%); pointer-events:none; z-index:5; filter:drop-shadow(0 0 2px #000); }
+#map-cross::before,#map-cross::after { content:""; background:#91ffff; position:absolute; width:100%; height:2px; top:calc(50% - 1px); }
+#map-cross::after { transform:rotate(90deg); }
+#measure { margin:.65rem 0; background:#eef4ed; border:1px solid #c5d6c8; border-radius:12px; padding:.7rem; overflow-wrap:anywhere; }
+#measure summary { cursor:pointer; color:#184336; font-weight:700; }
+#measure-output, #measure-position { font-size:.93rem; font-variant-numeric:tabular-nums; margin:.6rem 0; }
+#measure .btn { min-height:42px; padding:.45rem .6rem; font-size:.875rem; }
+#measure-route { margin-top:.5rem; }
+#measure .actions {gap:.25rem; display:grid; grid-template-columns:1.35fr 1fr .9fr;}
+#measure .actions .btn {padding:.4rem .15rem; font-size:.8rem; min-width:0;}
+#auto-options { border: 1px solid #c5d6c8; background:#eef4ed; margin:.65rem 0; padding:.7rem; border-radius:12px; }
+#auto-options label {margin:0;}
+#measure-source {overflow-wrap:anywhere;}
+#map-status {overflow-wrap:anywhere;}

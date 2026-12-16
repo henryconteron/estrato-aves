@@ -10,15 +10,29 @@ Cuaderno de campo para registrar observaciones de aves y exportarlas a QGIS. Gua
 2. Toca **⋮ → Instalar app**. Si aparece **Instalar y crear acceso directo**, toca esa opción y luego **Instalar**.
 3. Abre Estrato Aves desde su icono y espera a que indique **Listo sin conexión** antes de salir a campo.
 
-## Planificar una salida sin señal · 0.18.0
+## Planificar una salida sin señal · 0.19.0
 
-1. En QGIS usa el [complemento 0.11.0](qgis/Estrato_Aves_QGIS.zip). Prepara en capas separadas las líneas de los recorridos y los puntos de parada. Identifica cada parada con un código único por recorrido. Usa el campo `recorrido` en ambas capas y `punto` en la de paradas. Para cada visita registra también su número en la ficha.
+1. En QGIS usa el [complemento 0.12.0](qgis/Estrato_Aves_QGIS.zip). Prepara en capas separadas las líneas de los recorridos y los puntos de parada. Identifica cada parada con un código único por recorrido. Usa el campo `recorrido` en ambas capas y `punto` en la de paradas. Para cada visita registra también su número en la ficha.
 2. Carga una imagen satelital georreferenciada local, por ejemplo un GeoTIFF autorizado de Sentinel-2. Revisa fecha, nubes, sombras, permisos de redistribución y encuadre. En **Estrato Aves → Exportar plan de campo** selecciona las capas que vas a llevar. Se exportan todos los elementos de esas capas vectoriales, incluso fuera del encuadre. Recorta antes las capas si solo necesitas una parte. La imagen se limita al área de la vista. Registra su fuente y fecha.
-3. Transfiere el archivo .geojson de manera privada a cada teléfono. Abre la campaña, entra en **Mapa → Planificar salida → Cargar plan** y espera la confirmación. En modo avión cierra y vuelve a abrir la app. Comprueba imagen, recorridos y códigos en ese mismo navegador. El plan pertenece al cuaderno local. No se transmite con las fichas ni se incluye en su respaldo. Conserva el archivo original. Si reemplazas o quitas un plan, las fichas permanecen.
+3. Al finalizar la exportación, abre la conexión a Drive, elige la cuenta propietaria y la campaña y confirma **Compartir plan con la campaña**. También puedes cargar un .geojson desde **Mapa → Planificar salida → Cargar plan** y compartirlo desde la app. Conserva el archivo original aparte del respaldo de fichas. Cada miembro debe conectar su cuenta, abrir el mapa y comprobarlo en modo avión antes de la salida.
 4. Toca un rombo o elige una parada en la lista. **Usar en ficha** copia los identificadores disponibles. Confirma el recorrido, mide la ubicación real y registra la visita. La línea es una referencia preparada en QGIS. Confirma la transitabilidad y el acceso con un guía. No se calcula una probabilidad de avistamiento.
 5. En **Hábitat y perturbaciones** anota la cobertura dominante, el cierre aproximado del dosel, los indicios de perturbación y el cambio frente a una visita anterior. Deja vacío lo no registrado. Distingue «No evaluable» de una evaluación sin indicios. Describe en notas y fotografías lo que sustenta el registro. En QGIS se conservan los campos `cobertura`, `dosel`, `perturbacion`, `cambio_habitat` y `amenaza`. Usa el ZIP privado para trabajar con los originales reservados.
 
 El plan admite un GeoJSON en WGS 84 (longitud y latitud, en ese orden) con Point, LineString y MultiLineString. El complemento acepta capas vectoriales en otros sistemas y las transforma. Si se omite el código de un punto, se usa su orden en el archivo (P1, P2…). Para visitas repetidas asigna códigos estables en QGIS. El límite por archivo es 10 MiB, con 100 líneas, 500 puntos y 30.000 vértices en total. El complemento incrusta una sola imagen JPEG orientada al norte, de hasta 2048 px por lado, con sus límites, crédito y fecha. Es una referencia visual. Para análisis de cobertura, usa las bandas y máscaras del producto original en QGIS. Nunca compartas planes que revelen sitios sensibles.
+
+### Capas y mediciones en el teléfono
+
+Elige capas locales de referencia para componer un fondo plano en el orden del proyecto. Pueden ser polígonos, líneas u otras imágenes. No se transfieren el archivo de proyecto, los atributos arbitrarios ni las etiquetas. Las paradas y recorridos se eligen aparte y conservan su geometría y códigos. Los nombres se limitan a lo que se debe compartir. No uses capas de referencia con sitios sensibles.
+
+Para cálculos añade un ráster local georreferenciado de una banda, su nombre y unidad. `estratoGrid` contiene una malla norte arriba en WGS 84, de hasta 192 × 192 valores por vecino más cercano, con factor de escala y desplazamiento aplicados. Las celdas sin valor se guardan como null. En **Mapa → Medir y consultar capas** mueve el mapa bajo la cruz y añade puntos o elige una línea. Longitud y área son medidas esféricas aproximadas. El área cierra el contorno. La media, el mínimo y el máximo corresponden a los vértices con dato. La diferencia se calcula entre los extremos. El cálculo temporal se pierde al recargar. Para análisis de precisión usa los originales en QGIS.
+
+### Compartir un mapa y consultar fichas
+
+El archivo `estrato-mapa.geojson` pertenece a la cuenta que creó la carpeta. Solo esa cuenta puede publicarlo desde Estrato. Los invitados conservan permisos de edición de la carpeta en Drive. La app comprueba propiedad, última modificación, tamaño y suma SHA-256. Si alguien cambia el archivo desde fuera de la app, se puede rechazar la actualización. Evita editarlo a mano. El plan compartido se actualiza con la cuenta conectada. Un plan local distinto solo se reemplaza con confirmación. Si quitas el plan, usa **Actualizar desde Drive** para recuperarlo.
+
+El visor combina fichas propias y recibidas por identificador y revisión, filtra por origen y conserva las fotos y audios de las fichas ordinarias para consultarlas sin internet. Archivar o reservar una ficha y enviar la revisión la oculta en los visores de otros equipos al sincronizar. Las copias históricas y otros dispositivos sin conexión no se borran a distancia. La actualización requiere la app abierta y la cuenta conectada. Revisa el espacio libre y mantén copias privadas.
+
+**Enviar al guardar en este cuaderno** es opcional e independiente para cada campaña, cuenta y equipo. Al activarlo se ponen en cola nuevas fichas, ediciones y retiros desde ese momento. Para enviar fichas anteriores usa Enviar. Al reabrir la app o caducar la sesión de Google, reconecta la misma cuenta. El permiso sigue siendo `drive.file`.
 
 ## Campañas privadas
 
@@ -34,14 +48,14 @@ Al sincronizar sin señal, la app prepara la salida con las fichas pendientes de
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 
-En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.11.0 ofrece dos opciones.
+En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.12.0 ofrece dos opciones.
 
 - **Conectar con Google…** abre el navegador de la misma computadora. Conecta una cuenta con acceso, elige la carpeta de la campaña y pulsa **Traer fichas a QGIS**. Si el navegador pide permiso de red local, permite la conexión con QGIS. Google gestiona el inicio de sesión. El complemento recibe los paquetes y conserva una copia local con sus fotos y audios. Vuelve a sincronizar para recibir las siguientes salidas.
 - **Usar carpeta local…** lee la campaña desde Drive para escritorio. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto.
 
-## Trabajo de campo · 0.17.2
+## Trabajo de campo
 
-Espera a que la cabecera muestre **Listo sin conexión**. Guarda una ficha y abre **Enviar**. Elige el recorrido y toca **Poner en cola** sin señal o **Enviar** con Drive conectado. Si editas una ficha en cola, repite el envío para incluir la nueva versión. Al reabrir o caducar la sesión, conecta la misma cuenta de Google. La cola compara cada revisión con el cuaderno y Drive antes de transferirla.
+Espera a que la cabecera muestre **Listo sin conexión**. Guarda una ficha y abre **Enviar**. Elige el recorrido y toca **Poner en cola** sin señal o **Enviar** con Drive conectado. Con el envío manual, si editas una ficha en cola, repite el envío para incluir la nueva versión. Al reabrir o caducar la sesión, conecta la misma cuenta de Google. La cola compara cada revisión con el cuaderno y Drive antes de transferirla.
 
 Los sitios reservados llegan a la campaña con ubicación aproximada y hora sustituida por las 12:00 UTC, sin nombres, texto libre ni archivos multimedia. Guarda el respaldo privado con los originales. Para un análisis autorizado en QGIS, descarga el ZIP marcando **Incluir fichas de ubicación reservada** y usa una carpeta de trabajo privada distinta de la campaña compartida. Los datos completos y los resúmenes pueden tener el mismo código y revisión.
 

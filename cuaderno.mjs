@@ -1,5 +1,5 @@
 const DB_NAME = 'estrato-aves';
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.19.0';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';
@@ -207,6 +207,8 @@ async function transaction(db, stores, mode, work) {
 
 export const readRecords = db => transaction(db, 'records', 'readonly', tx => requested(tx.objectStore('records').getAll()));
 // A plan belongs to this notebook only. The other key ('active') remains the live draft.
+export const autoSend = db => transaction(db,'drafts','readonly',tx=>requested(tx.objectStore('drafts').get('auto-send')));
+export const setAutoSend = (db,value) => transaction(db,'drafts','readwrite',tx=>requested(tx.objectStore('drafts').put(Boolean(value),'auto-send')));
 export const readPlan = db => transaction(db, 'drafts', 'readonly', tx => requested(tx.objectStore('drafts').get('field-plan')));
 export const savePlan = (db, plan) => transaction(db, 'drafts', 'readwrite', tx => {
   const store = tx.objectStore('drafts');

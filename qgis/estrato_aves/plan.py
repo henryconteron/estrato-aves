@@ -7,7 +7,7 @@ QGIS dentro de cada función para no romper ese uso sin QGIS.
 
 Formato: GeoJSON UTF-8 (``FeatureCollection``) con ``LineString`` (propiedad
 ``recorrido``) y ``Point`` (propiedad ``punto``) en EPSG:4326, más un miembro raíz
-opcional ``estratoRaster = {bbox, data, fuente, fecha}``.
+opcional ``estratoRaster`` para el fondo y ``estratoGrid`` para valores físicos.
 """
 
 import base64
@@ -37,11 +37,13 @@ ARCHIVO_SUGERIDO = "plan_de_campo.geojson"
 VSI_LOCALES = ("", "/vsizip/", "/vsitar/", "/vsigzip/")
 
 MENSAJES = {
+    "grid_error": "Usa un GeoTIFF local con una sola banda numérica y un SRC definido.",
+    "grid_nombre": "Indica un nombre y la unidad de la capa de cálculo.",
     "ok": "Plan de campo exportado.",
     "nombre_largo": "Admite hasta 40 caracteres para el punto y 120 para el recorrido.",
     "punto_duplicado": "Revisa los códigos repetidos dentro de un mismo recorrido.",
     "antimeridiano": "Divide la zona de trabajo antes de exportar.",
-    "sin_contenido": "Elige al menos una capa de rutas, una de puntos o una imagen raster con contenido para exportar.",
+    "sin_contenido": "Elige al menos una capa con datos para exportar.",
     "limite_lineas": f"El plan supera {MAX_LINEAS} líneas (cada parte de una multilínea cuenta como una).",
     "limite_puntos": f"El plan supera {MAX_PUNTOS} puntos.",
     "limite_vertices": f"El plan supera {MAX_VERTICES} vértices en total. Simplifica las rutas.",
@@ -73,10 +75,8 @@ AYUDA_RASTER = (
 )
 
 AVISO_PRIVACIDAD = (
-    "Se exportan todas las rutas y puntos de las capas elegidas, incluso fuera de la vista. El plan puede revelar "
-    "sitios sensibles (nidos, especies amenazadas, propiedades privadas) o dónde estará el equipo. Solo "
-    "se exportan la geometría y los nombres «recorrido» y «punto». Revisa que esos nombres no contengan "
-    "datos personales y comparte el archivo solo con personas autorizadas."
+    "El fondo incluye todas las referencias marcadas. Las rutas y paradas incluyen su geometría y sus "
+    "códigos completos, incluso fuera de la vista. Excluye sitios sensibles y datos privados antes de compartir."
 )
 
 
@@ -223,7 +223,7 @@ def miembro_raster(bbox, jpeg, fuente, fecha):
     }
 
 
-def _construir(lineas, puntos, raster):
+def _construir(lineas, puntos, raster, grid=None):
     features, vertices, n_lineas, n_puntos, omitidas = [], 0, 0, 0, 0
     try:
         for coordenadas, nombre in lineas:
@@ -269,12 +269,14 @@ def _construir(lineas, puntos, raster):
             features.append(entidad)
     except (TypeError, ValueError, IndexError):
         raise _Rechazo("geometria_invalida") from None
-    if not features and raster is None:
+    if not features and raster is None and grid is None:
         raise _Rechazo("sin_contenido")
     plan = {"type": "FeatureCollection", "features": features}
     if raster is not None:
         plan["estratoRaster"] = miembro_raster(raster.get("bbox"), raster.get("jpeg"), raster.get("fuente"), raster.get("fecha"))
-    partes = ["1 ruta" if n_lineas == 1 else f"{n_lineas} rutas", "1 punto" if n_puntos == 1 else f"{n_puntos} puntos"] + (["imagen"] if raster is not None else [])
+    if grid is not None:
+        plan["estratoGrid"] = grid
+    partes = ["1 ruta" if n_lineas == 1 else f"{n_lineas} rutas", "1 punto" if n_puntos == 1 else f"{n_puntos} puntos"] + (["imagen"] if raster is not None else []) + (["capa de cálculo"] if grid is not None else [])
     mensaje = "Plan de campo exportado: " + ", ".join(partes) + "."
     if omitidas:
         mensaje += f" Líneas sin longitud omitidas {omitidas}."
@@ -282,7 +284,7 @@ def _construir(lineas, puntos, raster):
                            omitidas=omitidas, imagen=raster is not None)
 
 
-def construir_plan(lineas=(), puntos=(), raster=None):
+def construir_plan(lineas=(), puntos=(), raster=None, grid=None):
     """Valida y arma el plan sin tocar disco.
 
     ``lineas``: iterable de ``(coordenadas, nombre)``, con coordenadas ``[(lon, lat), ...]``.
@@ -292,7 +294,7 @@ def construir_plan(lineas=(), puntos=(), raster=None):
     Devuelve ``(plan | None, Resultado)``.
     """
     try:
-        return _construir(lineas, puntos, raster)
+        return _construir(lineas, puntos, raster, grid)
     except _Rechazo as rechazo:
         return None, _fallo(rechazo.codigo, rechazo.detalle)
 
@@ -326,7 +328,7 @@ def _escribir_atomico(ruta, datos):
                 pass
 
 
-def escribir_plan(ruta, lineas=(), puntos=(), raster=None):
+def escribir_plan(ruta, lineas=(), puntos=(), raster=None, grid=None):
     """Construye el plan y lo escribe de forma atómica en ``ruta`` (.geojson).
 
     Nunca lanza por errores de validación o de escritura: devuelve un ``Resultado`` con
@@ -336,7 +338,7 @@ def escribir_plan(ruta, lineas=(), puntos=(), raster=None):
     ruta = Path(ruta)
     if ruta.suffix.lower() != ".geojson":
         return _fallo("extension_archivo")
-    plan, resultado = construir_plan(lineas, puntos, raster)
+    plan, resultado = construir_plan(lineas, puntos, raster, grid)
     if not resultado.ok:
         return resultado
     datos = serializar_plan(plan)
@@ -433,8 +435,64 @@ def leer_capa(capa, lineal):
     return salida
 
 
-def renderizar_raster(capa, extension, crs_extension):
-    """Renderiza solo ``capa`` en la ``extension`` dada, reproyectada a EPSG:4326 y norte arriba.
+def muestrear_grid(capa, extension, crs_extension, nombre, unidad, fuente, fecha):
+    """Muestreo regular de la banda 1 en unidades originales. Los huecos no son ceros."""
+    from osgeo import gdal
+    from qgis.core import QgsCoordinateTransform, QgsProject
+    origen = raster_local(capa)
+    if not origen:
+        raise _Rechazo("raster_no_local")
+    nombre, unidad = nombre.strip(), unidad.strip()
+    if not 1 <= len(nombre) <= 80 or not 1 <= len(unidad) <= 20 or any(ord(c) < 32 for c in nombre + unidad):
+        raise _Rechazo("grid_nombre")
+    if not crs_extension.isValid() or not capa.crs().isValid():
+        raise _Rechazo("crs_invalido")
+    try:
+        zona = QgsCoordinateTransform(crs_extension, _wgs84(), QgsProject.instance()).transformBoundingBox(extension)
+        bbox = [zona.xMinimum(), zona.yMinimum(), zona.xMaximum(), zona.yMaximum()]
+        if zona.isEmpty() or not (-180 <= bbox[0] < bbox[2] <= 180 and -90 <= bbox[1] < bbox[3] <= 90) or zona.width() > 180:
+            raise _Rechazo("raster_extension_invalida")
+        paso = max(zona.width(), zona.height()) / 192
+        ancho, alto = max(1, round(zona.width()/paso)), max(1, round(zona.height()/paso))
+        src = gdal.Open(str(origen))
+        if src is None or src.RasterCount != 1 or not src.GetProjection():
+            raise _Rechazo("grid_error")
+        banda = src.GetRasterBand(1)
+        escala, offset = banda.GetScale(), banda.GetOffset()
+        escala = 1 if escala is None else escala
+        offset = 0 if offset is None else offset
+        ds = gdal.Warp("", src, format="MEM", outputBounds=bbox, dstSRS="EPSG:4326",
+                       width=ancho, height=alto, resampleAlg="near", outputType=gdal.GDT_Float64,
+                       dstNodata=float("nan"), errorThreshold=0)
+        import struct
+        valores = []
+        for (v,) in struct.iter_unpack("=d", ds.GetRasterBand(1).ReadRaster()):
+            y = v * escala + offset
+            valores.append(round(y, 6) if math.isfinite(y) else None)
+        if not any(v is not None for v in valores):
+            raise _Rechazo("raster_fuera_lienzo")
+        return dict(bbox=bbox, width=ancho, height=alto, name=nombre, unit=unidad,
+                    fuente=fuente, fecha=fecha, values=valores)
+    except _Rechazo:
+        raise
+    except Exception:
+        raise _Rechazo("grid_error") from None
+
+
+def referencia_local(capa):
+    from qgis.core import QgsVectorLayer, QgsRasterLayer
+    if isinstance(capa, QgsRasterLayer):
+        return raster_local(capa) is not None
+    if not isinstance(capa, QgsVectorLayer):
+        return False
+    if capa.providerType() == "memory":
+        return True
+    ruta = capa.source().split("|")[0]
+    return capa.providerType() == "ogr" and not ruta.startswith(("//", "\\\\")) and Path(ruta).is_file()
+
+
+def renderizar_raster(capa, extension, crs_extension, extras=()):
+    """Renderiza el fondo y las referencias en la ``extension`` dada, reproyectada a EPSG:4326 y norte arriba.
 
     Devuelve ``(QImage, bbox)`` con bbox [oeste, sur, este, norte] exacto de la imagen.
     """
@@ -462,7 +520,7 @@ def renderizar_raster(capa, extension, crs_extension):
         ancho, alto = max(1, round(MAX_LADO_PX * proporcion)), MAX_LADO_PX
 
     ajustes = QgsMapSettings()
-    ajustes.setLayers([capa])  # solo la imagen: sin otras capas ni anotaciones
+    ajustes.setLayers([x for x in extras if x.id() != capa.id()] + [capa])
     ajustes.setDestinationCrs(wgs84)
     ajustes.setTransformContext(proyecto.transformContext())
     ajustes.setOutputSize(QSize(ancho, alto))
@@ -498,7 +556,7 @@ def _jpeg(imagen, calidad):
 
 
 def exportar_desde_qgis(ruta, capa_lineas=None, capa_puntos=None, capa_raster=None, fuente="", fecha="",
-                        extension=None, crs_extension=None):
+                        extension=None, crs_extension=None, extras=(), grid=None, grid_name="", grid_unit=""):
     """Lee las capas, renderiza el raster (si hay) y escribe el plan. Devuelve un ``Resultado``.
 
     ``extension``/``crs_extension``: extensión del lienzo (QgsRectangle) y su SRC.
@@ -507,16 +565,22 @@ def exportar_desde_qgis(ruta, capa_lineas=None, capa_puntos=None, capa_raster=No
     try:
         lineas = leer_capa(capa_lineas, True)
         puntos = leer_capa(capa_puntos, False)
-        if capa_raster is None:
+        extras = list(extras or ())
+        if capa_raster is None and not extras and grid is None:
             return escribir_plan(ruta, lineas, puntos)
         fuente, fecha = validar_credito(fuente, fecha)
-        if raster_local(capa_raster) is None:
-            raise _Rechazo("raster_no_local", capa_raster.name())
-        imagen, bbox = renderizar_raster(capa_raster, extension, crs_extension)
+        matriz = None if grid is None else muestrear_grid(grid, extension, crs_extension, grid_name, grid_unit, fuente, fecha)
+        if capa_raster is None and not extras:
+            return escribir_plan(ruta, lineas, puntos, grid=matriz)
+        if capa_raster is None:
+            capa_raster = extras.pop()
+        if any(not referencia_local(c) for c in extras + [capa_raster]):
+            raise _Rechazo("raster_no_local")
+        imagen, bbox = renderizar_raster(capa_raster, extension, crs_extension, extras)
         resultado = None
         for calidad in CALIDADES_JPEG:
             raster = {"bbox": bbox, "jpeg": _jpeg(imagen, calidad), "fuente": fuente, "fecha": fecha}
-            resultado = escribir_plan(ruta, lineas, puntos, raster)
+            resultado = escribir_plan(ruta, lineas, puntos, raster, matriz)
             if resultado.codigo != "limite_tamano":
                 break
         return resultado
@@ -533,7 +597,7 @@ def exportar_plan_campo(iface):
     from qgis.gui import QgsMapLayerComboBox
     from qgis.PyQt.QtCore import Qt
     from qgis.PyQt.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                                     QLabel, QLineEdit, QMessageBox, QVBoxLayout)
+                                     QLabel, QLineEdit, QMessageBox, QVBoxLayout, QListWidget, QListWidgetItem)
 
     ventana = iface.mainWindow()
     dialogo = QDialog(ventana)
@@ -557,6 +621,23 @@ def exportar_plan_campo(iface):
     combo_lineas = selector("LineLayer")
     combo_puntos = selector("PointLayer")
     combo_raster = selector("RasterLayer", no_locales)
+    combo_grid = selector("RasterLayer", no_locales + [x for x in QgsProject.instance().mapLayers().values()
+                           if isinstance(x, QgsRasterLayer) and x.bandCount() != 1])
+    nombre_grid, unidad = QLineEdit(dialogo), QLineEdit(dialogo)
+    nombre_grid.setMaxLength(80)
+    nombre_grid.setPlaceholderText("Ej. Altura de superficie")
+    unidad.setMaxLength(20)
+    unidad.setPlaceholderText("Ej. m")
+    capas = [x for x in QgsProject.instance().layerTreeRoot().layerOrder() if referencia_local(x)]
+    referencias = QListWidget(dialogo)
+    referencias.setMaximumHeight(90)
+    for capa in capas:
+        item = QListWidgetItem(capa.name(), referencias)
+        item.setCheckState(Qt.CheckState.Unchecked)
+
+    def seleccion():
+        return [capa for i, capa in enumerate(capas) if referencias.item(i).checkState() == Qt.CheckState.Checked]
+
     campo_fuente = QLineEdit(dialogo)
     campo_fuente.setMaxLength(MAX_TEXTO)
     campo_fuente.setPlaceholderText("Ej.: Ortofoto institucional 2023, uso autorizado")
@@ -568,9 +649,16 @@ def exportar_plan_campo(iface):
     formulario.addRow("Rutas (capa lineal):", combo_lineas)
     formulario.addRow("Puntos:", combo_puntos)
     formulario.addRow("Imagen raster local:", combo_raster)
-    formulario.addRow("Crédito / fuente:", campo_fuente)
+    if capas:
+        formulario.addRow("Superponer en el fondo:", referencias)
+    formulario.addRow("Cálculos (una banda):", combo_grid)
+    formulario.addRow("Variable:", nombre_grid)
+    formulario.addRow("Unidad:", unidad)
+    formulario.addRow("Créditos de las capas:", campo_fuente)
     formulario.addRow("Fecha de la imagen:", campo_fecha)
-    ayuda = QLabel(AYUDA_RASTER, dialogo)
+    ayuda = QLabel("El fondo combina las capas marcadas en el orden del proyecto y sin etiquetas. "
+                   "La vista fija el recorte. La capa de cálculo conserva valores de una banda "
+                   "en una malla de hasta 192 × 192 celdas. Indica la fecha de referencia y todas las fuentes.", dialogo)
     ayuda.setWordWrap(True)
     aviso = QLabel(AVISO_PRIVACIDAD, dialogo)
     aviso.setWordWrap(True)
@@ -589,16 +677,22 @@ def exportar_plan_campo(iface):
     disposicion.addWidget(botones)
 
     def actualizar_raster(*_):
-        activo = combo_raster.currentLayer() is not None
+        hay_grid = combo_grid.currentLayer() is not None
+        nombre_grid.setEnabled(hay_grid)
+        unidad.setEnabled(hay_grid)
+        activo = combo_raster.currentLayer() is not None or hay_grid or bool(seleccion())
         campo_fuente.setEnabled(activo)
         campo_fecha.setEnabled(activo)
 
     def aceptar():
         # «is not None»: una capa vectorial vacía es falsa en PyQGIS.
-        if all(combo.currentLayer() is None for combo in (combo_lineas, combo_puntos, combo_raster)):
+        if all(combo.currentLayer() is None for combo in (combo_lineas, combo_puntos, combo_raster, combo_grid)) and not seleccion():
             QMessageBox.warning(dialogo, TITULO, MENSAJES["sin_contenido"])
             return
-        if combo_raster.currentLayer() is not None:
+        if combo_grid.currentLayer() is not None and not (nombre_grid.text().strip() and unidad.text().strip()):
+            QMessageBox.warning(dialogo, TITULO, MENSAJES["grid_nombre"])
+            return
+        if campo_fuente.isEnabled():
             try:
                 validar_credito(campo_fuente.text(), campo_fecha.text())
             except _Rechazo as rechazo:
@@ -606,6 +700,8 @@ def exportar_plan_campo(iface):
                 return
         dialogo.accept()
 
+    combo_grid.layerChanged.connect(actualizar_raster)
+    referencias.itemChanged.connect(actualizar_raster)
     combo_raster.layerChanged.connect(actualizar_raster)
     actualizar_raster()
     botones.accepted.connect(aceptar)
@@ -615,6 +711,7 @@ def exportar_plan_campo(iface):
     capa_lineas = combo_lineas.currentLayer()
     capa_puntos = combo_puntos.currentLayer()
     capa_raster = combo_raster.currentLayer()
+    extras, grid, nombre, unidades = seleccion(), combo_grid.currentLayer(), nombre_grid.text(), unidad.text()
     fuente, fecha = campo_fuente.text(), campo_fecha.text()
     dialogo.deleteLater()
     if not aceptado:
@@ -638,7 +735,7 @@ def exportar_plan_campo(iface):
     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
     try:
         resultado = exportar_desde_qgis(ruta, capa_lineas, capa_puntos, capa_raster, fuente, fecha,
-                                        extension, lienzo.destinationCrs())
+                                        extension, lienzo.destinationCrs(), extras, grid, nombre, unidades)
     except Exception as exc:  # error imprevisto de QGIS: se informa sin cerrar QGIS
         resultado = _fallo("error_inesperado", str(exc))
     finally:
