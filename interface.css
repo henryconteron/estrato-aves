@@ -560,3 +560,18 @@ input, textarea, select, .chip, .btn { scroll-margin-block: 5rem 10rem; }
 #auto-options label {margin:0;}
 #measure-source {overflow-wrap:anywhere;}
 #map-status {overflow-wrap:anywhere;}
+
+/* Lectura de invitaciones */
+.qr-options { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .85rem; }
+.qr-options .btn { flex: 1 1 auto; }
+#campaign-connection #qr-live { margin-top: 0; flex-basis: 100%; }
+#qr-result:empty { display: none; }
+#qr-result:not(:empty) { color: var(--pine); background: var(--moss); padding: .7rem; border-radius: var(--control); }
+#qr-result.qr-warning:not(:empty) { background: #f9e7d9; color: #6d321c; }
+#qr-dialog { padding: 1rem; border: 0; border-radius: 18px; width: min(92vw, 26rem); background: var(--card); color: var(--ink); }
+#qr-dialog:not([open]) { display: none; }
+#qr-dialog::backdrop { background: rgb(12 35 27 / 80%); }
+#qr-title { margin: 0 0 .75rem; }
+#qr-video { display: block; object-fit: cover; background: var(--pine); width: min(100%, 52vh); aspect-ratio: 1; margin: auto; border-radius: .55rem; }
+#qr-tip { margin: .75rem 0 0; }
+#qr-cancel { width: 100%; }

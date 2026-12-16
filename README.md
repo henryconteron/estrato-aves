@@ -40,6 +40,8 @@ En el primer inicio elige **Crear campaña** y conecta la cuenta de Google que r
 
 Para invitar desde el celular principal, abre **Campañas**, conecta la cuenta propietaria si se solicita y escribe el correo de Google del participante. Toca **Dar acceso de edición y generar QR**. Puedes enviar el enlace por WhatsApp o correo, mostrar el QR en pantalla o guardar su imagen. Cada participante entra con el correo al que diste acceso.
 
+Para entrar desde la app instalada, abre **Campañas → Unirme a una campaña → Escanear en vivo**. La cámara intenta leer el QR automáticamente. Centra el código con el borde blanco visible. Si la cámara no está disponible, usa **Tomar foto del QR**, **Elegir imagen** o pega el enlace. El lector procesa las imágenes en el dispositivo y cierra la cámara cuando termina. Puedes leer el código sin señal, pero necesitas conexión y una cuenta con acceso para pulsar **Unirme y abrir cuaderno**. El propietario también puede entrar desde otro teléfono con su cuenta.
+
 Para repetir el primer inicio en un celular, abre **Campañas → Datos de este dispositivo → Empezar de cero**. Al confirmar, se eliminan los datos locales de todas sus campañas, incluidas las salidas pendientes. Las campañas y los archivos ya enviados a Drive se conservan.
 
 El código de campañas está en [src/campanas](src/campanas). El panel gestiona los controles y las invitaciones por QR. El registro de cuadernos conserva la selección local por carpeta y cuenta. El adaptador de Drive comprueba los permisos y verifica cada entrega. Las fichas y la cola de cada cuaderno se guardan en IndexedDB.

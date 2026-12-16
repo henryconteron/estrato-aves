@@ -83,7 +83,18 @@
           <button id="campaign-create" type="submit" class="btn primary" disabled>Crear y abrir campaña</button>
         </form>
         <form id="join-form" hidden>
-          <label class="btn subtle file-button">Escanear QR con la cámara<input id="scan-invite" type="file" accept="image/*" capture="environment"></label>
+          <div class="qr-options">
+            <button type="button" id="qr-live" class="btn primary" hidden>Escanear en vivo</button>
+            <label class="btn subtle file-button">Tomar foto del QR<input id="scan-invite" type="file" accept="image/*" capture="environment"></label>
+            <label class="btn subtle file-button">Elegir imagen<input id="qr-gallery" type="file" accept="image/*"></label>
+          </div>
+          <p class="hint" id="qr-result" role="status"></p>
+          <dialog id="qr-dialog" aria-labelledby="qr-title" aria-describedby="qr-tip">
+            <h3 id="qr-title">Escanear invitación</h3>
+            <video id="qr-video" muted playsinline aria-label="Vista previa de la cámara"></video>
+            <p id="qr-tip" role="status" class="hint"></p>
+            <button id="qr-cancel" type="button" class="btn subtle" autofocus>Cerrar cámara</button>
+          </dialog>
           <label for="campaign-link">O pega el enlace de invitación</label><input id="campaign-link" maxlength="1000" autocomplete="off" autocapitalize="off" spellcheck="false" required>
           <button id="campaign-join" type="submit" class="btn primary" disabled>Unirme y abrir cuaderno</button>
         </form>

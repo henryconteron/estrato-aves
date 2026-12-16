@@ -1,3 +1,4 @@
+import {readPhoto, setupScanner} from './lector-qr.mjs';
 import {authorizeDrive, campaignId, loadDriveSdk} from './drive.mjs';
 import {bookKey, campaignRegistry, displayName} from './cuadernos.mjs';
 
@@ -40,7 +41,7 @@ function choose(mode) {
   $('choose-join').setAttribute('aria-pressed', String(mode === 'join'));
   $('campaign-instructions').textContent = mode === 'create'
     ? 'Conecta la cuenta que será propietaria de la carpeta de la campaña.'
-    : mode === 'join' ? 'Conecta el correo invitado y toma una foto del QR o pega la invitación.'
+    : mode === 'join' ? 'Conecta la cuenta propietaria o invitada. Escanea el QR o pega el enlace.'
     : 'Conecta la cuenta que usaste para abrir esta campaña.';
   campaignPanelOpened();
   if (!$('campanas').hidden && mode !== 'manage') {
@@ -60,37 +61,47 @@ function renderList() {
 
 function status(message) { $('campaign-status').textContent = message; }
 
+function beginScan() {
+  toggleBusy(true);
+  $('qr-result').classList.remove('qr-warning');
+  $('qr-result').textContent = 'Leyendo el código…';
+}
+
+function finishScan(text, error = '') {
+  const id = campaignId(text);
+  const field = $('campaign-link');
+  const notice = $('qr-result');
+  toggleBusy(false);
+  if (!text && !error) {
+    notice.textContent = '';
+    return;
+  }
+  field.value = id;
+  if (id) sessionStorage.setItem(pendingInvite, id);
+  else sessionStorage.removeItem(pendingInvite);
+  notice.classList.toggle('qr-warning', !id);
+  notice.textContent = error || (!id
+    ? 'Se leyó un QR, pero no corresponde a una invitación de Estrato Aves. Usa el que generó la campaña.'
+    : !navigator.onLine ? 'QR leído. Conéctate a internet para entrar a la campaña.'
+    : connection?.ready ? 'QR leído. Pulsa «Unirme y abrir cuaderno».'
+    : 'QR leído. Conecta tu cuenta de Google y pulsa «Unirme y abrir cuaderno».');
+  notice.scrollIntoView({block:'nearest'});
+}
+
 async function scanInvitation(event) {
   const file = event.target.files[0];
   event.target.value = '';
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  toggleBusy(true);
-  $('campaign-link').value = '';
-  sessionStorage.removeItem(pendingInvite);
+  if (!file || working) return;
+  beginScan();
+  let value = '', error = '';
   try {
-    const image = new Image();
-    image.src = url;
-    await Promise.all([image.decode(), import('../../recursos/jsqr-1.4.0.js')]);
-    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = globalThis.jsQR(pixels.data, pixels.width, pixels.height);
-    const id = campaignId(code?.data || '');
-    if (!id) throw Error();
-    sessionStorage.setItem(pendingInvite, id);
-    $('campaign-link').value = id;
-    status('Invitación leída. Usa la cuenta invitada para abrir el cuaderno.');
-  } catch {
-    status('No se pudo leer una invitación de Estrato Aves. Fotografía el QR completo o pega su enlace.');
-  } finally {
-    URL.revokeObjectURL(url);
-    toggleBusy(false);
+    value = await readPhoto(file);
+    if (!value) error = 'No se distingue el QR. Acércate, centra el código completo y evita los reflejos. También puedes pegar el enlace.';
+  } catch (problem) {
+    error = problem?.message?.startsWith('No se pudo abrir la foto') ? problem.message
+      : 'No se pudo procesar la foto. Prueba con otra imagen o pega el enlace.';
   }
+  finishScan(value, error);
 }
 
 export function readCampaignLink() {
@@ -122,7 +133,8 @@ function paint() {
   $('campaign-open').disabled = working;
   $('campaign-close').disabled = working;
   $('campaign-reset').disabled = working;
-  $('scan-invite').disabled = working;
+  $('scan-invite').disabled = $('qr-live').disabled = $('qr-gallery').disabled = working;
+  $('campaign-link').readOnly = working;
   $('choose-create').disabled = $('choose-join').disabled = working;
   $('campaign-connect').disabled = working || !config || !navigator.onLine;
   $('campaign-connect').textContent = connection?.ready ? 'Cambiar cuenta de Google' : 'Conectar Google Drive';
@@ -209,7 +221,7 @@ async function renderInvitation(url, email) {
   code.addData(url, 'Byte');
   code.make();
   const canvas = $('campaign-qr');
-  const scale = 5;
+  const scale = 10;
   const width = code.getModuleCount();
   canvas.width = canvas.height = (width + 8) * scale;
   const ctx = canvas.getContext('2d');
@@ -275,7 +287,15 @@ export function setupCampaigns({openPanel, beforeSwitch, retry, firstBook, erase
       if (error.name !== 'AbortError') status('Puedes guardar la imagen QR y adjuntarla en tu mensaje.');
     }
   });
+  setupScanner({begin:beginScan, finish:finishScan});
   $('scan-invite').addEventListener('change', scanInvitation);
+  $('qr-gallery').addEventListener('change', scanInvitation);
+  $('campaign-link').addEventListener('input', () => {
+    $('qr-result').textContent = '';
+    const id = campaignId($('campaign-link').value);
+    if (id) sessionStorage.setItem(pendingInvite, id);
+    else sessionStorage.removeItem(pendingInvite);
+  });
   $('campaigns-jump').addEventListener('click', () => {
     openPanel('campanas');
     choose('manage');
