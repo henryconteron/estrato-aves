@@ -294,8 +294,11 @@ export function mountMap({sumaco = false} = {}) {
     redraw();
   }
 
+  const search = $('map-search');
   function filter(autofit = false) {
-    const query = normalized($('map-search').value).split(/\s+/);
+    // Some password managers treat the last search box before the invitation code as a username.
+    if (search.value && globalThis.CSS?.supports?.('selector(:autofill)') && search.matches(':autofill')) search.value = '';
+    const query = normalized(search.value).split(/\s+/);
     const source = $('map-source').value;
     shown = records.filter(record => (!source || record.source === source) && query.every(word =>
       normalized([displayName(record), record.name, record.scientific, record.route, record.point, record.visit, record.team, record.notes,
@@ -326,7 +329,11 @@ export function mountMap({sumaco = false} = {}) {
   $('map-zoom-in').onclick = () => zoom(1.65);
   $('map-zoom-out').onclick = () => zoom(1 / 1.65);
   $('map-fit').onclick = () => fit();
-  $('map-search').addEventListener('input', () => filter(true));
+  $('map-filters').addEventListener('submit', event => {
+    event.preventDefault();
+    filter(true);
+  });
+  search.addEventListener('input', () => filter(true));
   $('map-source').addEventListener('input', () => filter(true));
   surface.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.target.closest('button')) return;

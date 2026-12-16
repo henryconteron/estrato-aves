@@ -357,11 +357,11 @@
           </div>
         </div>
       </details>
-      <div class="map-filters card">
-        <div><label for="map-search">Buscar</label><input id="map-search" type="search" placeholder="Especie, recorrido o equipo"></div>
+      <form id="map-filters" class="map-filters card" role="search" autocomplete="off">
+        <div><label for="map-search">Buscar</label><input id="map-search" type="search" autocomplete="off" placeholder="Especie, recorrido o equipo"></div>
         <div><label for="map-source">Fichas</label><select id="map-source"><option value="">Todas</option><option value="local">De este cuaderno</option><option value="shared">Recibidas de Drive</option></select></div>
         <button id="map-refresh" class="btn subtle" type="button">Actualizar desde Drive</button>
-      </div>
+      </form>
       <p id="map-status" class="hint" role="status"></p>
       <div class="map-grid">
         <div class="camera-map card">
@@ -412,7 +412,7 @@
           <h2 class="step-heading"><span class="step">1</span>Enviar a la campaña</h2>
           <div id="acceso-piloto" hidden>
             <label for="codigo-invitacion">Invitación de este dispositivo</label>
-            <input id="codigo-invitacion" type="password" autocomplete="off" maxlength="90" autocapitalize="off" spellcheck="false">
+            <input id="codigo-invitacion" type="password" autocomplete="one-time-code" maxlength="90" autocapitalize="off" spellcheck="false">
             <button type="button" id="activar-invitacion" class="btn subtle">Activar invitación</button>
             <p id="estado-invitacion" class="hint" role="status"></p>
           </div>
