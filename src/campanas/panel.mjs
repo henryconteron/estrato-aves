@@ -192,6 +192,10 @@ export async function sendCampaign(upload, assignId, check) {
   return connection.send(activeCampaign, upload, assignId, check);
 }
 
+export function authorizeLayers() {
+  return mapConnection().pickLayers(activeCampaign,config);
+}
+
 export function mapConnection() {
   if (!driveReady()) throw Error('Conecta Drive en Campañas para actualizar el mapa.');
   return connection;

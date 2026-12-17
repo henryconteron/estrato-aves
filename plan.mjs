@@ -1,3 +1,4 @@
+import {readTiles, checkPreview, checkTiles, tileSummary} from './teselas.mjs';
 // Planes preparados en QGIS. Sin peticiones remotas ni atributos de observaciones.
 export const MAX_PLAN = 10 * 1024 * 1024;
 const invalid = msg => { throw new Error(msg); };
@@ -51,7 +52,8 @@ export function encodePlan(plan) {
     ...plan.stops.map(p => ({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{recorrido:p.route,punto:p.code}})),
   ];
   const blob = new Blob([JSON.stringify({type:'FeatureCollection',features,
-    estratoRaster:plan.image || undefined, estratoGrid:plan.grid || undefined})],{type:'application/geo+json'});
+    estratoRaster:plan.image || undefined, estratoGrid:plan.grid || undefined,
+    estratoTeselas:plan.tiles || undefined})],{type:'application/geo+json'});
   if (blob.size > MAX_PLAN) invalid('El plan supera 10 MiB.');
   return blob;
 }
@@ -63,6 +65,7 @@ export function parsePlan(json) {
   if (input.crs && !/(?:[:/]4326|:CRS84)$/i.test(input.crs.properties?.name)) invalid('Reproyecta a EPSG:4326 antes de exportar.');
   const image = input.estratoRaster ? raster(input.estratoRaster) : null;
   const grid = input.estratoGrid ? numericGrid(input.estratoGrid) : null;
+  const tiles = readTiles(input.estratoTeselas, image);
   const stops = [], lines = [];
   let count = 0;
   for (const feature of input.features) {
@@ -97,15 +100,17 @@ export function parsePlan(json) {
     if (keys.has(key)) invalid('Hay puntos con el mismo código y recorrido. Diferéncialos en QGIS.');
     keys.add(key);
   }
-  return {image, stops, lines, grid};
+  return {image, stops, lines, grid, tiles};
 }
 
-export async function decodePlan(plan) {
+export async function decodePlan(plan, stored = false) {
   if (!plan?.image) return null;
+  checkPreview(plan.image.data, plan.tiles);
   const img = new Image();
   img.src = plan.image.data;
   try { await img.decode(); } catch { invalid('La imagen está dañada. Vuelve a exportarla en QGIS.'); }
   if (Math.max(img.naturalWidth,img.naturalHeight) > 2048) invalid('Exporta una imagen de hasta 2048 píxeles por lado.');
+  await checkTiles(plan.tiles, img, stored);
   return img;
 }
 
@@ -142,8 +147,13 @@ export async function setupPlan({read, save, map, useStop, onRoutes}) {
     });
     $('plan-add').disabled = true;
     $('plan-title').textContent = plan ? 'Plan sin conexión' : 'Planificar salida';
-    $('plan-info').textContent = plan ? [plan.image && 'Imagen',plan.grid?.name,plan.lines.length === 1 ? '1 línea' : plan.lines.length + ' líneas',plan.stops.length === 1 ? '1 punto' : plan.stops.length + ' puntos'].filter(Boolean).join(' · ') : 'Desde QGIS';
+    $('plan-info').textContent = plan ? [
+      tileSummary(plan.tiles) || (plan.image && 'Imagen'), plan.grid?.name,
+      plan.lines.length && (plan.lines.length === 1 ? '1 línea' : plan.lines.length + ' líneas'),
+      plan.stops.length && (plan.stops.length === 1 ? '1 punto' : plan.stops.length + ' puntos'),
+    ].filter(Boolean).join(' · ') : 'Desde QGIS';
     $('plan-name').textContent = plan?.digest ? 'Plan de la campaña · disponible sin señal' : plan?.name || '';
+    map.surveyStops?.(plan?.stops || []);
     onRoutes([...routes]);
     show(fit);
   }
@@ -183,7 +193,7 @@ export async function setupPlan({read, save, map, useStop, onRoutes}) {
   file.onchange = () => perform(async () => {
     const data = file.files[0];
     if (!data) return;
-    status.textContent = 'Comprobando mapa y recorridos…';
+    status.textContent = 'Comprobando la imagen, las teselas y los recorridos…';
     if (data.size > MAX_PLAN) invalid('El plan supera 10 MiB. Reduce el área en QGIS.');
     const plan = parsePlan(await data.text());
     plan.name = data.name;
@@ -209,7 +219,7 @@ export async function setupPlan({read, save, map, useStop, onRoutes}) {
   await perform(async () => {
     const plan = await read();
     locallyRemoved=Boolean(plan?.removed);
-    if (plan && !locallyRemoved) update(plan, await decodePlan(plan), true);
+    if (plan && !locallyRemoved) update(plan, await decodePlan(plan, true), true);
   });
   // Las descargas no deben borrar una preparación local elegida por la persona.
   return {

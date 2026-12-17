@@ -1,3 +1,6 @@
+import {mountSurvey} from './visor.mjs';
+import {loadOrthoTile} from './ortofoto.mjs';
+import {tileRenderer} from './teselas.mjs';
 import {instrument} from './calculos.mjs';
 import {CERTAINTIES, ID_FIELDS, REVIEWS, observationTitle as displayName, PROTOCOLS, CONDITIONS, DETAIL_FIELDS, AGE_FIELDS} from './cuaderno.mjs';
 
@@ -22,10 +25,44 @@ export function mountMap({sumaco = false} = {}) {
   const detail = $('map-detail');
   const view = {lat: 0, lon: 0, scale: 1};
   let base;
+  const detailTiles = tileRenderer(redraw, () => {
+    $('tile-warning').hidden = false;
+  });
+  let ortho, mode='photo', split=.5;
+  const photos=tileRenderer(redraw,()=>{ $('ortho-warning').hidden=false; },loadOrthoTile);
+  function legend() {
+    $('ortho-date').hidden = mode==='base';
+    $('ortho-date').textContent = ortho ? 'Ortofoto · '+ortho.fecha : '';
+    const {fuente='',fecha=''} = plan?.image || {};
+    const label = /Sentinel[- ]?2\b/i.test(fuente) ? 'Sentinel-2' : /Sentinel\b/i.test(fuente) ? 'Sentinel' : 'Plan';
+    const when = /última toma/i.test(fuente) ? 'hasta '+fecha.slice(0,4) : fecha;
+    $('base-date').textContent = plan?.image ? label+' · '+when : 'Mapa base';
+  }
+  function drawOrtho(ctx,width,height,density) {
+    if (!ortho || mode==='base') return;
+    const [w,s,e,n]=ortho.bbox;
+    const [left,top]=project(w,n,width,height), [right,bottom]=project(e,s,width,height);
+    const edge=mode==='split' ? Math.round(width*split) : width;
+    ctx.save();
+    ctx.beginPath();ctx.rect(0,0,edge,height);ctx.clip();
+    // At native resolution and beyond, avoid blending adjacent source pixels.
+    const native=ortho.niveles.at(-1);
+    ctx.imageSmoothingEnabled=(right-left)*density < native.ancho && (bottom-top)*density < native.alto;
+    photos.draw(ctx,ortho,{left,top,right,bottom},edge,height,density);
+    ctx.restore();
+    if(mode==='split' && edge>0 && edge<width) {
+      ctx.fillStyle='#17382eaa';ctx.fillRect(edge-2,0,4,height);
+      ctx.fillStyle='#fff2c3';ctx.fillRect(edge-1,0,2,height);
+    }
+  }
   const measure = instrument({redraw,centerPoint:()=>[view.lon,view.lat],recenter:p=>fit(p.map(([lon,lat])=>({lon,lat})))});
   let plan, picture, stopIndex = -1, selectStop;
+  function orthoBounds() {
+    const [w,s,e,n]=ortho.bbox;
+    return [{lon:w,lat:s},{lon:e,lat:n}];
+  }
   const planned = () => {
-    if (!plan) return [];
+    if (!plan) return ortho && mode!=='base' ? orthoBounds() : [];
     const all = [...plan.stops];
     for (const line of plan.lines) for (const [lon,lat] of line.pairs) all.push({lon,lat});
     for (const layer of [plan.image,plan.grid].filter(Boolean)) {
@@ -88,6 +125,7 @@ export function mountMap({sumaco = false} = {}) {
       const [left,top] = project(w,n,width,height);
       const [right,bottom] = project(e,s,width,height);
       ctx.drawImage(picture,left,top,right-left,bottom-top);
+      detailTiles.draw(ctx, plan.tiles, {left,top,right,bottom}, width,height,ctx.getTransform().a);
       return;
     }
     if (view.scale < 22 || !base) return;
@@ -126,6 +164,7 @@ export function mountMap({sumaco = false} = {}) {
     const ctx = canvas.getContext('2d');
     ctx.scale(density, density);
     paintBase(ctx, width, height);
+    drawOrtho(ctx,width,height,density);
     const fragment = document.createDocumentFragment();
     if (plan) {
       ctx.save();
@@ -196,7 +235,8 @@ export function mountMap({sumaco = false} = {}) {
     const width = surface.clientWidth;
     const height = surface.clientHeight;
     if (!width || !height) return;
-    if (!points?.length) points = shown.length ? shown : plan ? planned() : sumaco ? SUMACO_BOUNDS : WORLD_BOUNDS;
+    if (!points?.length) points = shown.length ? shown : planned();
+    if (!points.length) points = sumaco ? SUMACO_BOUNDS : WORLD_BOUNDS;
     let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
     for (const {lon, lat} of points) {
       w = Math.min(w, lon);
@@ -205,8 +245,8 @@ export function mountMap({sumaco = false} = {}) {
       n = Math.max(n, lat);
     }
     const lat = (s + n) / 2;
-    const scl = Math.min((width - 65) / Math.max(plan ? .001 : .015, (e - w) * Math.max(.05, Math.cos(lat * Math.PI / 180))),
-      (height - 125) / Math.max(plan ? .001 : .015, n - s));
+    const scl = Math.min((width - 65) / Math.max(plan || ortho ? .001 : .015, (e - w) * Math.max(.05, Math.cos(lat * Math.PI / 180))),
+      (height - 125) / Math.max(plan || ortho ? .001 : .015, n - s));
     center((w + e) / 2, lat, scl);
     fitted = true;
     redraw();
@@ -324,6 +364,16 @@ export function mountMap({sumaco = false} = {}) {
     else redraw();
   }
 
+  const survey=mountSurvey(uid=>{
+    const record=records.find(r=>r.uid===uid);
+    if (!record) return;
+    search.value='';
+    $('map-source').value='';
+    filter();
+    center(record.lon,record.lat,Math.max(view.scale,40000));
+    showDetail(record);
+  });
+
   function zoom(factor) { center(view.lon, view.lat, view.scale * factor); redraw(); }
 
   $('map-zoom-in').onclick = () => zoom(1.65);
@@ -377,9 +427,26 @@ export function mountMap({sumaco = false} = {}) {
 
   return {
     onStop(fn) { selectStop = fn; },
+    overlaps([w,s,e,n]) {
+      const box=plan?.image?.bbox || plan?.grid?.bbox;
+      return !box || (box[0]<e && box[2]>w && box[1]<n && box[3]>s);
+    },
+    fitOrtho() { if (ortho) fit(orthoBounds()); },
+    ortho(layer,next,ratio) {
+      if(layer!==ortho || next==='base') photos.reset();
+      ortho=layer;mode=next;split=ratio;
+      legend();
+      if(!fitted && layer && !plan)fit(orthoBounds());
+      else redraw();
+    },
     plan(data, img, index, refit) {
-      if (data !== plan) measure.set(data);
+      if (data !== plan) {
+        detailTiles.reset();
+        $('tile-warning').hidden = true;
+        measure.set(data);
+      }
       plan = data;
+      legend();
       $('map-fit').textContent = shown.length ? 'Ver fichas' : plan ? 'Ver plan' : 'Centrar';
       picture = img;
       $('map-attribution').parentElement.hidden = Boolean(picture && plan?.image) || !base;
@@ -397,14 +464,20 @@ export function mountMap({sumaco = false} = {}) {
       fitted = true;
       redraw();
     },
-    update(local, shared) {
+    surveyStops: survey.plan,
+    update(local, shared, cache) {
+      survey.update(local,shared,cache);
+      const withdrawn=new Map((cache?.hidden || []).map(r=>[r.uid,r.revision]));
       const latest = new Map(shared.map(record => [record.uid, {...record, source: 'shared'}]));
       const hadRecords = records.length > 0;
       for (const record of local) {
+        if (latest.get(record.uid)?.revision > record.revision) continue;
         if (record.archived) latest.delete(record.uid);
-        else if (record.restricted || (latest.get(record.uid)?.revision || 0) <= record.revision) {
-          latest.set(record.uid, {...record, source: 'local'});
-        }
+        else latest.set(record.uid, {...record, source: 'local'});
+      }
+      for (const [uid,revision] of withdrawn) {
+        const row = latest.get(uid);
+        if (row && revision >= row.revision && !(row.source==='local' && row.restricted)) latest.delete(uid);
       }
       records = [...latest.values()].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
       if (!hadRecords && records.length && !plan) fitted = false;

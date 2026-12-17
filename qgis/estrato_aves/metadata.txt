@@ -1,8 +1,8 @@
 [general]
 name=Estrato Aves
 description=Sincroniza las fichas de Estrato Aves desde Google Drive en el navegador, Drive para escritorio o un ZIP local.
-about=Exporta capas de referencia, rutas, puntos y valores ráster para compartir con la campaña desde la cuenta propietaria. Importa cada salida como GeoPackage en EPSG:4326 y vincula sus fotos y audios. Puede vigilar la bandeja privada de Drive de este equipo.
-version=0.12.0
+about=Exporta ortofotos locales sin conexión y mapas por teselas, capas de referencia, rutas, puntos y valores ráster para compartir con la campaña desde la cuenta propietaria. Importa cada salida como GeoPackage en EPSG:4326 y vincula sus fotos y audios. Puede vigilar la bandeja privada de Drive de este equipo.
+version=0.14.0
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.4.99
 author=Henry Patricio Conteron Moreta

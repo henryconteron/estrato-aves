@@ -1,3 +1,4 @@
+import {tileSummary} from '../../teselas.mjs';
 import {parsePlan,decodePlan,encodePlan,MAX_PLAN} from '../../plan.mjs';
 import {authorizeDrive, loadDriveSdk} from './drive.mjs';
 
@@ -40,7 +41,7 @@ async function prepare(raw) {
   plan=parsePlan(raw);
   await decodePlan(plan);
   $('map-info').textContent=[plan.lines.length+' tramos',plan.stops.length+' paradas',
-    plan.image && 'fondo · '+plan.image.fecha,plan.grid && plan.grid.name+' ('+plan.grid.unit+')'].filter(Boolean).join(' · ');
+    plan.image && 'fondo · '+plan.image.fecha,tileSummary(plan.tiles),plan.grid && plan.grid.name+' ('+plan.grid.unit+')'].filter(Boolean).join(' · ');
 }
 function buttons() {
   $('send-map').hidden=!(campaign?.owner && plan);

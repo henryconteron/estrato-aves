@@ -10,15 +10,52 @@ Cuaderno de campo para registrar observaciones de aves y exportarlas a QGIS. Gua
 2. Toca **⋮ → Instalar app**. Si aparece **Instalar y crear acceso directo**, toca esa opción y luego **Instalar**.
 3. Abre Estrato Aves desde su icono y espera a que indique **Listo sin conexión** antes de salir a campo.
 
-## Planificar una salida sin señal · 0.19.0
+## Visor institucional privado · 0.23.0
 
-1. En QGIS usa el [complemento 0.12.0](qgis/Estrato_Aves_QGIS.zip). Prepara en capas separadas las líneas de los recorridos y los puntos de parada. Identifica cada parada con un código único por recorrido. Usa el campo `recorrido` en ambas capas y `punto` en la de paradas. Para cada visita registra también su número en la ficha.
+1. Guarda el plan con sus puntos en **Mapa** y usa los mismos códigos de recorrido, punto y visita en las fichas. Las visitas V1 y V2 están disponibles de entrada. Otros nombres se incorporan al registro de la primera ficha con códigos completos. Se respetan mayúsculas y acentos.
+2. Abre **Mapa → Visor institucional**. Elige el recorrido, la visita principal y la visita con la que quieres comparar. Las opciones del visor son independientes de los filtros del mapa. El plan se puede ocultar en el mapa sin perder sus puntos en el panel.
+3. Revisa las alertas y elige un punto. Las fichas de hábitat y parada sin detección se cuentan por punto y visita. Las de aves se consultan en el mapa por separado. Si hay varias fichas en la misma parada, coteja la principal con el control. Una parada sin ficha visible queda sin confirmar. Puede haber información reservada o pendiente de sincronización.
+4. Cuando hay una sola ficha por visita, el visor muestra la primera foto de cada una si está disponible. **Ver en mapa** centra el registro y permite consultar sus adjuntos. Comprueba los encuadres y el control de campo antes de interpretar un cambio. En una segunda visita registra primero lo observado y deja la comparación para después.
+5. **Descargar totales privados** guarda localmente un CSV de la visita y comparación seleccionadas. El filtro de alertas solo cambia la lista. El CSV omite códigos y texto libre. Lleva por separado una referencia privada de qué selección generó cada archivo.
+
+El visor funciona con datos ya guardados en el dispositivo. Para recibir nuevas observaciones hace falta conexión y acceso a la campaña. El visor respeta el cuaderno abierto y excluye las fichas reservadas. No crea un rol de auditor, una cuenta institucional ni una página de acceso público. Protege tanto el equipo como las exportaciones. La lectura del panel es provisional. La proporción recuperada en QGIS requiere cotejar también las paradas que fallaron. La decisión sobre una nueva visita corresponde al equipo, según el protocolo.
+
+## Planificar una salida sin señal · 0.22.1
+
+1. En QGIS usa el [complemento 0.14.0](qgis/Estrato_Aves_QGIS.zip). Prepara en capas separadas las líneas de los recorridos y los puntos de parada. Identifica cada parada con un código único por recorrido. Usa el campo `recorrido` en ambas capas y `punto` en la de paradas. Para cada visita registra también su número en la ficha.
 2. Carga una imagen satelital georreferenciada local, por ejemplo un GeoTIFF autorizado de Sentinel-2. Revisa fecha, nubes, sombras, permisos de redistribución y encuadre. En **Estrato Aves → Exportar plan de campo** selecciona las capas que vas a llevar. Se exportan todos los elementos de esas capas vectoriales, incluso fuera del encuadre. Recorta antes las capas si solo necesitas una parte. La imagen se limita al área de la vista. Registra su fuente y fecha.
 3. Al finalizar la exportación, abre la conexión a Drive, elige la cuenta propietaria y la campaña y confirma **Compartir plan con la campaña**. También puedes cargar un .geojson desde **Mapa → Planificar salida → Cargar plan** y compartirlo desde la app. Conserva el archivo original aparte del respaldo de fichas. Cada miembro debe conectar su cuenta, abrir el mapa y comprobarlo en modo avión antes de la salida.
 4. Toca un rombo o elige una parada en la lista. **Usar en ficha** copia los identificadores disponibles. Confirma el recorrido, mide la ubicación real y registra la visita. La línea es una referencia preparada en QGIS. Confirma la transitabilidad y el acceso con un guía. No se calcula una probabilidad de avistamiento.
 5. En **Hábitat y perturbaciones** anota la cobertura dominante, el cierre aproximado del dosel, los indicios de perturbación y el cambio frente a una visita anterior. Deja vacío lo no registrado. Distingue «No evaluable» de una evaluación sin indicios. Describe en notas y fotografías lo que sustenta el registro. En QGIS se conservan los campos `cobertura`, `dosel`, `perturbacion`, `cambio_habitat` y `amenaza`. Usa el ZIP privado para trabajar con los originales reservados.
 
-El plan admite un GeoJSON en WGS 84 (longitud y latitud, en ese orden) con Point, LineString y MultiLineString. El complemento acepta capas vectoriales en otros sistemas y las transforma. Si se omite el código de un punto, se usa su orden en el archivo (P1, P2…). Para visitas repetidas asigna códigos estables en QGIS. El límite por archivo es 10 MiB, con 100 líneas, 500 puntos y 30.000 vértices en total. El complemento incrusta una sola imagen JPEG orientada al norte, de hasta 2048 px por lado, con sus límites, crédito y fecha. Es una referencia visual. Para análisis de cobertura, usa las bandas y máscaras del producto original en QGIS. Nunca compartas planes que revelen sitios sensibles.
+El plan admite un GeoJSON en WGS 84 (longitud y latitud, en ese orden) con Point, LineString y MultiLineString. El complemento acepta capas vectoriales en otros sistemas y las transforma. Si se omite el código de un punto, se usa su orden en el archivo (P1, P2…). Para visitas repetidas asigna códigos estables en QGIS. El límite por archivo es 10 MiB, con 100 líneas, 500 puntos y 30.000 vértices en total. La imagen de referencia se guarda con el norte arriba, sus límites, el crédito y la fecha. En el modo de imagen única el JPEG tiene hasta 2048 px por lado. Para análisis de cobertura, usa las bandas y máscaras del producto original en QGIS. Nunca compartas planes que revelen sitios sensibles.
+
+### Mapas por teselas sin conexión
+
+En **Exportar plan de campo**, elige un ráster local que tengas permiso de compartir. Encuadra tu área, comprueba el crédito y activa **Añadir teselas para ver más detalle sin señal**. Se incluye una vista previa y se divide la imagen en piezas de hasta 256 × 256 píxeles. El plan es un solo GeoJSON. Cada nivel duplica el tamaño de la vista anterior hasta un máximo de cuatro niveles y 8192 píxeles por lado. El límite de 10 MiB incluye las rutas, la imagen y la capa de cálculo. Si falta espacio o la imagen ya es pequeña, el complemento avisa y puede entregar menos niveles o una imagen única.
+
+En **Mapa**, revisa el número de teselas del plan guardado, pon el dispositivo en modo avión, vuelve a abrirlo y acerca la zona de trabajo. La app lee las piezas visibles desde el equipo. El detalle disponible depende de la resolución original. Los valores de las mediciones proceden de la capa de cálculo, independiente del zoom. Si una descarga está incompleta, la app conserva el último plan válido.
+
+La versión 0.20.0 admite los planes anteriores. Para compartir un plan con teselas usa el complemento 0.13.0 y la app 0.20.0 o posteriores en todo el equipo. Una versión antigua puede mostrar solo la vista previa y perder el detalle al volver a compartir el plan.
+
+### Dos fondos sin conexión · ortofoto y Sentinel-2
+
+La app 0.21.0 y el complemento 0.14.0 permiten guardar una ortofoto local junto al plan de cada campaña.
+
+1. Prepara el plan habitual con Sentinel-2 y las capas de campo. Comprueba que la zona de interés aparezca al abrir **Mapa**.
+2. En **Complementos → Estrato Aves → Exportar ortofoto sin conexión** elige una o varias hojas GeoTIFF o JP2 georreferenciadas. Deben estar orientadas al norte, en RGB de 8 bits con transparencia opcional, con la misma proyección, resolución y número de bandas. Para limitar el peso, encuadra el sector de trabajo antes de abrir la herramienta y marca **Limitar a la vista actual de QGIS**.
+3. Registra el crédito y la fecha de la toma. Si hay varias fechas, escribe el intervalo en el crédito y la última fecha como referencia. Conserva los originales y respeta sus condiciones de uso.
+4. En la app 0.22.0, la cuenta propietaria abre **Mapa → Ortofoto → Cargar ortofoto** y elige el archivo `.eaves` exportado en QGIS. Espera la confirmación de guardado. El archivo permanece local hasta pulsar **Compartir con la campaña** y confirmar la publicación en la carpeta privada de esa campaña. Comprueba antes las condiciones de distribución de la imagen y las ubicaciones sensibles. También puedes llevar el archivo a cada dispositivo por separado.
+5. Cada invitado abre la campaña y conecta su cuenta de Google. Desde la versión 0.22.1, si faltan mapas, pulsa **Mapa → Autorizar mapas de Drive** y selecciona `estrato-mapa.geojson` y `estrato-ortofoto.eaves`, juntos o por separado. Google puede solicitar primero la carpeta y después los archivos. [El permiso limitado de Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) evita solicitar acceso general. Una vez autorizado el archivo, pulsa **Mapa → Ortofoto → Descargar de Drive**. Comprueba el tamaño antes de aceptar. Usa wifi y mantén la app abierta hasta que confirme el guardado. Para comprobar si hay una nueva versión, pulsa el mismo botón. Si el archivo ya coincide, se evita otra descarga. Esta operación es independiente de la sincronización de fichas y del plan.
+6. Activa el modo avión y vuelve a abrir el mapa. **Fondo** muestra el plan. **Ortofoto** superpone la imagen donde hay cobertura. **Comparar** permite deslizar la división entre la ortofoto a la izquierda y el fondo a la derecha. **Encuadrar** centra la ortofoto. **Quitar de aquí** conserva el plan, las fichas y la copia de Drive.
+
+La app comprueba propietario, último editor, carpeta, tamaño y SHA-256 de `estrato-ortofoto.eaves`. Las actualizaciones usan el mismo archivo de Drive. La app solo ofrece publicar a la cuenta propietaria y rechaza cambios hechos por otros editores. Los permisos de edición de la carpeta en Drive se mantienen. Retirar una invitación impide nuevas descargas desde la carpeta, pero las copias ya guardadas permanecen en los dispositivos.
+
+Al actualizar se necesita espacio adicional para la copia nueva. Si se interrumpe la descarga o los datos no coinciden, la versión anterior seguirá disponible. Vuelve a pulsar **Descargar de Drive** para reiniciar la descarga. Guarda aparte los originales porque borrar los datos del navegador también borra la copia local.
+
+El archivo incluye varios niveles de detalle en teselas PNG de hasta 256 × 256 píxeles. El tamaño del píxel del nivel más detallado se calcula a partir del original. La transformación a WGS 84 usa vecino más cercano. Puede cambiar qué píxeles corresponden a la cuadrícula de salida. La compresión PNG es sin pérdida. No se añade detalle a Sentinel-2 ni se modifican los valores de la capa de cálculo. Para análisis de precisión usa los archivos fuente en QGIS.
+
+El límite por ortofoto es de 2 GiB, 65 536 teselas y 65 536 píxeles por lado. El espacio disponible en el dispositivo puede ser menor. Si se supera algún límite, recorta el sector en QGIS. La herramienta evita reducir la resolución para que quepa.
 
 ### Capas y mediciones en el teléfono
 
@@ -50,7 +87,7 @@ Al sincronizar sin señal, la app prepara la salida con las fichas pendientes de
 
 En **Evidencia → Grabar con el micrófono**, toca **Detener y adjuntar** para escuchar la grabación y guardar la ficha sin señal. También puedes adjuntar un archivo que ya tengas en el celular.
 
-En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.12.0 ofrece dos opciones.
+En QGIS, abre **Complementos → Estrato Aves → Sincronizar con Drive…**. El complemento 0.14.0 ofrece dos opciones.
 
 - **Conectar con Google…** abre el navegador de la misma computadora. Conecta una cuenta con acceso, elige la carpeta de la campaña y pulsa **Traer fichas a QGIS**. Si el navegador pide permiso de red local, permite la conexión con QGIS. Google gestiona el inicio de sesión. El complemento recibe los paquetes y conserva una copia local con sus fotos y audios. Vuelve a sincronizar para recibir las siguientes salidas.
 - **Usar carpeta local…** lee la campaña desde Drive para escritorio. Activa **Recepción automática desde Drive** para que QGIS incorpore los siguientes envíos mientras esté abierto.

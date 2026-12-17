@@ -575,3 +575,49 @@ input, textarea, select, .chip, .btn { scroll-margin-block: 5rem 10rem; }
 #qr-video { display: block; object-fit: cover; background: var(--pine); width: min(100%, 52vh); aspect-ratio: 1; margin: auto; border-radius: .55rem; }
 #qr-tip { margin: .75rem 0 0; }
 #qr-cancel { width: 100%; }
+
+/* Independent offline imagery, with a split that leaves the map free for panning. */
+#ortho-panel summary, #ortho-legend { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.25rem .6rem; }
+#ortho-info { font-size:.8rem; font-weight:500; }
+#ortho-status:empty, #ortho-credit:empty { display:none; }
+#ortho-credit { overflow-wrap:anywhere; margin:.6rem 0; }
+#ortho-progress { width:100%; margin-top:.75rem; accent-color:var(--forest); }
+#ortho-modes [role=group] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-radius:8px; background:#e9eddf; padding:3px; }
+#ortho-modes button { min-width:0; min-height:44px; background:transparent; border:0; color:var(--pine); font-size:.87rem; font-weight:650; padding:.23rem; border-radius:6px; }
+#ortho-modes button[aria-pressed=true] { color:#fff; background:var(--pine); }
+#ortho-legend { font-size:.77rem; margin:.32rem .12rem .62rem; }
+#ortho-date { color:#903e1e; font-weight:650; }
+#ortho-modes #ortho-divider { width:100%; min-height:38px; margin:0; padding:0; accent-color:var(--clay); border:none; background:none; }
+
+/* Panel de seguimiento del cuaderno. Conserva el mapa libre durante la captura. */
+#survey-panel { margin-block: .9rem; padding-block: .3rem; border-left: 4px solid var(--forest); overflow-wrap:anywhere; }
+#survey-panel > summary { padding-block: .85rem; font-weight: 700; color: var(--pine); cursor: pointer; }
+#survey-panel > summary span { display:inline-block; font-size:.79rem; color: var(--clay); margin-left:.45rem; font-weight:600; }
+#survey-panel[open] { padding-bottom:1rem; }
+#survey-panel[open] > summary { border-bottom:1px solid var(--line); }
+#survey-filters:not([hidden]),#survey-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; }
+#survey-filters label { font-size:.87rem; min-width:0; }
+#survey-stats { border-block:1px solid var(--line); padding:.8rem 0; margin-top:1rem; color:var(--forest); }
+#survey-stats strong { display:block; font:400 1.55rem/1.3 var(--serif); }
+#survey-stats span { display:block; font-size:.84rem; }
+.survey-work { display:grid; grid-template-columns:minmax(12rem,1fr) minmax(0,2fr); gap:1rem; margin-block:.75rem; }
+#survey-list { max-height:23rem; overflow:auto; }
+#survey-list button { width:100%; display:flex; align-items:center; justify-content:space-between; text-align:left; gap:.7rem; min-height:48px; padding:.6rem; border:none; border-bottom:1px solid var(--line); color:var(--ink); background:transparent; font:inherit; cursor:pointer; }
+#survey-list button span { font-size:.8rem; text-align:right; }
+#survey-list button[aria-pressed=true] { background:var(--forest); color:var(--card); }
+#survey-review:not(:empty) { padding:.9rem; background:var(--paper); }
+#survey-review h3 { margin:0; font:400 1.18rem/1.35 var(--serif); }
+#survey-review p { margin:.35rem 0; }
+.survey-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; margin-block:.9rem; font-size:.93rem; }
+.survey-pair img { width:100%; aspect-ratio:4/3; object-fit:contain; display:block; margin-top:.45rem; background:var(--moss); }
+.survey-pair .btn { width:100%; padding-inline:.35rem; font-size:.84rem; margin-top:.4rem; }
+#survey-download { margin-top:.8rem; max-width:100%; white-space:normal; }
+@media(max-width:700px) {
+  #survey-filters:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 .7rem; }
+  #survey-filters label:first-child { grid-column:1/-1; }
+  .survey-work { grid-template-columns:minmax(0,1fr); gap:.6rem; }
+  #survey-list { max-height:10rem; }
+  #survey-panel > summary span { display:block; margin:.2rem 0 0 1.1rem; }
+  #survey-stats strong { font-size:1.25rem; }
+  #survey-stats span { font-size:.76rem; }
+}

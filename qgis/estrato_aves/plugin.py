@@ -50,6 +50,7 @@ class EstratoAvesPlugin:
         self.action = None
         self.drive_action = None
         self.plan_action = None
+        self.ortho_action = None
         self.receiver = None
         self.web_sync = None
 
@@ -70,6 +71,10 @@ class EstratoAvesPlugin:
         self.plan_action = QAction("Exportar plan de campo…", self.iface.mainWindow())
         self.plan_action.triggered.connect(self.export_plan)
         self.iface.addPluginToMenu(MENU, self.plan_action)
+        from .dialogo_orto import exportar_dialogo
+        self.ortho_action = QAction("Exportar ortofoto sin conexión…", self.iface.mainWindow())
+        self.ortho_action.triggered.connect(lambda: exportar_dialogo(self.iface))
+        self.iface.addPluginToMenu(MENU, self.ortho_action)
         QgsProject.instance().readProject.connect(self.restart_drive)
         QgsProject.instance().cleared.connect(self.restart_drive)
         if self.drive_action.isChecked():
@@ -86,6 +91,10 @@ class EstratoAvesPlugin:
             self.receiver = None
         self.iface.removePluginMenu(MENU, self.sync_action)
         self.sync_action.deleteLater()
+        if self.ortho_action:
+            self.iface.removePluginMenu(MENU, self.ortho_action)
+            self.ortho_action.deleteLater()
+            self.ortho_action = None
         if self.plan_action:
             self.iface.removePluginMenu(MENU, self.plan_action)
             self.plan_action.deleteLater()

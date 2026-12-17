@@ -1,5 +1,5 @@
 const DB_NAME = 'estrato-aves';
-export const APP_VERSION = '0.19.0';
+export const APP_VERSION = '0.23.0';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';
@@ -209,6 +209,61 @@ export const readRecords = db => transaction(db, 'records', 'readonly', tx => re
 // A plan belongs to this notebook only. The other key ('active') remains the live draft.
 export const autoSend = db => transaction(db,'drafts','readonly',tx=>requested(tx.objectStore('drafts').get('auto-send')));
 export const setAutoSend = (db,value) => transaction(db,'drafts','readwrite',tx=>requested(tx.objectStore('drafts').put(Boolean(value),'auto-send')));
+// Make byte copies in bounded chunks. A Blob slice of a file-picker File can
+// still refer to the user's original file after IndexedDB reports success.
+const orthoPrefix='ortho-part:';
+const partsFor = id => IDBKeyRange.bound(orthoPrefix+id+':',orthoPrefix+id+':~');
+const draftStore = (db,mode,fn) => transaction(db,'drafts',mode,tx=>fn(tx.objectStore('drafts')));
+export const readOrthoFile = db => draftStore(db,'readonly',async store=>{
+  const current=await requested(store.get('ortho-file'));
+  if (!current) return null;
+  const parts=await requested(store.getAll(partsFor(current.id)));
+  const blob=new Blob(parts,{type:'application/octet-stream'});
+  if (blob.size!==current.size) throw Error('Copia local incompleta.');
+  return blob;
+});
+
+export async function saveOrthoFile(db,blob,signal,progress,validate) {
+  const id=Date.now()+'-'+crypto.randomUUID(), block=4*1024*1024;
+  const chunks=[];
+  try {
+    for (let i=0;blob && i<blob.size;i+=block) {
+      if (signal?.aborted) throw new DOMException('Cancelado','AbortError');
+      const end=Math.min(blob.size,i+block);
+      const bytes=blob.readRange ? await blob.readRange(i,end) : await blob.slice(i,end).arrayBuffer();
+      if(bytes.byteLength!==end-i) throw Error('Bloque incompleto de la ortofoto.');
+      const key=orthoPrefix+id+':'+String(chunks.length).padStart(4,'0');
+      await draftStore(db,'readwrite',store=>requested(store.add(new Blob([bytes]),key)));
+      chunks.push(key);
+      progress?.(Math.min(i+block,blob.size),blob.size);
+    }
+    if (signal?.aborted) throw new DOMException('Cancelado','AbortError');
+    // Validate the staged bytes outside the transaction. The current layer
+    // stays readable until the new file has passed all integrity checks.
+    let copy;
+    if(blob) {
+      const saved=await draftStore(db,'readonly',store=>requested(store.getAll(partsFor(id))));
+      copy=new Blob(saved,{type:'application/octet-stream'});
+      if (copy.size!==blob.size || saved.length!==chunks.length) throw Error('Copia local incompleta.');
+      await validate?.(copy);
+      signal?.throwIfAborted();
+    }
+    return await draftStore(db,'readwrite',async store=>{
+      const current=await requested(store.get('ortho-file'));
+      if (current?.id) store.delete(partsFor(current.id));
+      // Reclaim interrupted imports after a day, without touching a concurrent write.
+      store.delete(IDBKeyRange.bound(orthoPrefix,orthoPrefix+(Date.now()-86400000)));
+      if (!blob) {store.delete('ortho-file');return null;}
+      if (await requested(store.count(partsFor(id)))!==chunks.length) throw Error('Faltan bloques de la ortofoto.');
+      signal?.throwIfAborted();
+      store.put({id,size:copy.size},'ortho-file');
+      return copy;
+    });
+  } catch(error) {
+    if(chunks.length) await draftStore(db,'readwrite',store=>requested(store.delete(partsFor(id)))).catch(()=>{});
+    throw error;
+  }
+}
 export const readPlan = db => transaction(db, 'drafts', 'readonly', tx => requested(tx.objectStore('drafts').get('field-plan')));
 export const savePlan = (db, plan) => transaction(db, 'drafts', 'readwrite', tx => {
   const store = tx.objectStore('drafts');

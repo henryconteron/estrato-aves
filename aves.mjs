@@ -10,12 +10,14 @@ import {guia} from './guia.mjs';
 import {compressPhoto, download, makeBackup, makeGpsPackage, readAudio, readBackup, packageVersions, selectFromPackage, packageDigest} from './archivos.mjs';
 import {pullCampaignMap} from './src/campanas/mapa.mjs';
 import {setupPlan,encodePlan} from './plan.mjs';
+import {setupOrtho} from './ortofoto.mjs';
+import {readOrthoFile,saveOrthoFile} from './cuaderno.mjs';
 import {mountMap} from './mapa.mjs';
 import {averageFixes} from './gps.mjs';
 import {pullSharedMap} from './sincronizar_mapa.mjs';
 import {deliverPackage} from './envio.mjs';
 import {apiFetch, google} from './google.mjs';
-import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, mapConnection, driveReady, alreadyUploaded, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
+import {enableLegacyBook, legacyOpen, activeBook, activeCampaign, campaignName, isSumacoCampaign, readCampaignLink, sendCampaign, mapConnection, authorizeLayers, driveReady, alreadyUploaded, setupCampaigns, historicalPackage, campaignPackages} from './src/campanas/panel.mjs';
 
 const $ = id => document.getElementById(id);
 const form = $('observation');
@@ -730,7 +732,7 @@ async function refresh() {
   setRoutes($('export-route'), activeCampaign ? routes(exportSelection(state.records, true, state.outbox, '').selected) : activeRoutes);
   renderRecords();
   renderExport();
-  map?.update(state.records, state.shared?.records || []);
+  map?.update(state.records, state.shared?.records || [], state.shared);
 }
 
 function renderMapStatus(message = '') {
@@ -740,7 +742,9 @@ function renderMapStatus(message = '') {
     $('publish-plan').hidden=!activeCampaign.owner;
     const own=new Set(state.records.map(r=>r.uid));
     const received=cache?.records.filter(r=>!own.has(r.uid)).length || 0;
-    const last=cache ? received+' fichas de otros dispositivos disponibles sin señal · '+displayTime.format(new Date(cache.syncedAt)) :
+    const sharedCount = received === 0 ? 'Aún no hay fichas de otros dispositivos' :
+      received === 1 ? '1 ficha del equipo guardada aquí' : received + ' fichas del equipo guardadas aquí';
+    const last = cache ? sharedCount + ' · ' + displayTime.format(new Date(cache.syncedAt)) :
       'Verás tus fichas y las que comparta el equipo al sincronizar.';
     $('map-status').textContent=[message || (!navigator.onLine ? 'Sin señal.' : !driveReady() ? 'Conecta tu cuenta para ver novedades.' : ''), last].filter(Boolean).join(' ');
     return;
@@ -772,15 +776,15 @@ async function updateSharedMap(force=false) {
       } catch (e) { messages.push(e.message); }
       try {
         state.shared=await pullCampaignMap(state.db,connection,activeCampaign);
-        map?.update(state.records,state.shared.records);
+        map?.update(state.records,state.shared.records,state.shared);
       } catch (e) { messages.push(e.message); }
       renderMapStatus(messages.join(' '));
     } else {
       state.shared = await pullSharedMap(state.db, safe => {
         state.shared = safe;
-        map?.update(state.records, safe.records);
+        map?.update(state.records, safe.records, safe);
       });
-      map?.update(state.records, state.shared.records);
+      map?.update(state.records, state.shared.records, state.shared);
       renderMapStatus();
     }
   } catch {
@@ -794,6 +798,23 @@ async function updateSharedMap(force=false) {
     }
   }
 }
+
+$('pick-layers').onclick=async()=>{
+  const status=$('layer-status');
+  if (!navigator.onLine) {status.textContent='Necesitas conexión para autorizar mapas.';return;}
+  if (!driveReady()) { $('campaigns-jump').click();return; }
+  $('pick-layers').disabled=true;
+  status.textContent='Elige los archivos en la carpeta de la campaña.';
+  try {
+    const layers=await authorizeLayers();
+    if (!layers) {status.textContent='Selección cancelada.';return;}
+    if (layers.plan) await updateSharedMap(true);
+    status.textContent=layers.ortho ? 'Ortofoto autorizada. Pulsa Descargar de Drive para guardar una copia.' :
+      'Plan autorizado. Para acceder a la ortofoto, selecciónala también en Drive.';
+    if (layers.ortho) $('ortho-panel').open=true;
+  } catch(error) { status.textContent=error.message; }
+  finally { $('pick-layers').disabled=false; }
+};
 
 $('publish-plan').onclick=async()=>{
   const plan=state.planner?.current(), status=$('plan-status');
@@ -1271,6 +1292,10 @@ async function start() {
         showMessage('Punto ' + stop.code + ' previsto. Revisa el recorrido y registra tu ubicación real al llegar.');
       },
     }).catch(report);
+    $('layer-access').hidden=!activeCampaign || Boolean(activeCampaign.owner);
+    const book=state.db;
+    await setupOrtho({map,campaign:activeCampaign,ready:driveReady,drive:mapConnection,
+      connect:()=>$('campaigns-jump').click(),read:()=>readOrthoFile(book),save:(...args)=>saveOrthoFile(book,...args)}).catch(report);
     renderMapStatus();
     applyDraft(await readDraft(state.db));
     await refresh();
@@ -1543,7 +1568,7 @@ $('reconnect').addEventListener('click', () => {
   $('campaign-connect').scrollIntoView({block:'center'});
   $('campaign-connect').focus({preventScroll:true});
 });
-$('map-refresh').addEventListener('click', () => activeCampaign && !driveReady() ? openPanel('campanas') : updateSharedMap(true));
+$('map-refresh').addEventListener('click', () => activeCampaign && !driveReady() ? $('campaigns-jump').click() : updateSharedMap(true));
 $('map-locate').addEventListener('click', () => {
   if (!navigator.geolocation || !window.isSecureContext) {
     $('map-status').textContent = 'La ubicación del teléfono no está disponible en esta página.';

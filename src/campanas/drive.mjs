@@ -1,3 +1,4 @@
+import {fileHash} from './sha256.mjs';
 const DRIVE = 'https://www.googleapis.com/drive/v3/';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
@@ -5,6 +6,16 @@ const MARKER = 'campana-v1';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FIELDS = 'id,name,mimeType,appProperties,capabilities(canAddChildren,canShare),owners(permissionId),ownedByMe,trashed';
 const RECEIPT = 'id,name,parents,sha256Checksum,size,trashed';
+const ORTHO_NAME = 'estrato-ortofoto.eaves';
+const MAX_ORTHO = 2 * 1024 ** 3;
+function checkOrtho(f,folder) {
+  if (!ID.test(folder.ownerId || '') || !ID.test(f?.id || '') || f.trashed ||
+      f.owners?.[0]?.permissionId!==folder.ownerId || f.lastModifyingUser?.permissionId!==folder.ownerId ||
+      f.name!==ORTHO_NAME || !Array.isArray(f.parents) || !f.parents.includes(folder.id) ||
+      f.appProperties?.estratoOrto!=='v1' || !/^[a-f0-9]{64}$/.test(f.sha256Checksum) ||
+      !Number.isSafeInteger(Number(f.size)) || Number(f.size)<12 || Number(f.size)>MAX_ORTHO)
+    throw Error('No se pudo verificar la ortofoto del propietario. Se conserva la copia local.');
+}
 const MAP_NAME = 'estrato-mapa.geojson';
 const MAP_FIELDS = RECEIPT + ',owners(permissionId),lastModifyingUser(permissionId),appProperties';
 async function sha(blob) {
@@ -113,7 +124,7 @@ export class DriveConnection {
       ...options,
       cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
       headers: {...options.headers, Authorization: 'Bearer ' + this.#token},
-      signal: AbortSignal.timeout(120000),
+      signal: options.signal && AbortSignal.any ? AbortSignal.any([options.signal,AbortSignal.timeout(120000)]) : options.signal || AbortSignal.timeout(120000),
     });
     if (response.status === 401) {
       this.#expires = 0;
@@ -190,6 +201,42 @@ export class DriveConnection {
     });
   }
 
+  // A folder grant with drive.file does not imply grants for its contents.
+  // Picker is a permission UI. Never accept a picked file as a trusted layer.
+  async pickLayers(campaign,config) {
+    if(this.account!==campaign.account) throw Error('Conecta la cuenta de esta campaña.');
+    const folder=await this.open(campaign.id,true);
+    if(folder.id!==campaign.id || !folder.ownerId || (campaign.ownerId && campaign.ownerId!==folder.ownerId))
+      throw Error('No se pudo confirmar la carpeta original.');
+    const picker=globalThis.google.picker;
+    const docs=await new Promise((resolve,reject)=>{
+      const view=new picker.DocsView(picker.ViewId.DOCS).setParent(folder.id)
+        .setIncludeFolders(false).setSelectFolderEnabled(false).setMode(picker.DocsViewMode.LIST);
+      const dialog=new picker.PickerBuilder().addView(view).setAppId(config.appId)
+        .setDeveloperKey(config.pickerKey).setOAuthToken(this.#token).setOrigin(location.origin)
+        .enableFeature(picker.Feature.MULTISELECT_ENABLED)
+        .setTitle('Selecciona estrato-mapa.geojson y estrato-ortofoto.eaves')
+        .setCallback(result=>{
+          if(result.action===picker.Action.PICKED)resolve(result.docs);
+          if(result.action===picker.Action.CANCEL)resolve(null);
+          if(result.action==='error')reject(Error('No se pudo abrir el selector de Google.'));
+        }).build();
+      dialog.setVisible(true);
+    });
+    if(!docs)return null;
+    if(!Array.isArray(docs) || !docs.length || docs.length>2 ||
+        docs.some(d=>!ID.test(d?.id || '') || ![MAP_NAME,ORTHO_NAME].includes(d.name)))
+      throw Error('Selecciona solo estrato-mapa.geojson o estrato-ortofoto.eaves de esta campaña.');
+    const names=new Set();
+    for(const doc of docs) {
+      const f=await this.data(api('files/'+doc.id,{fields:MAP_FIELDS}));
+      if(f.id!==doc.id || f.name!==doc.name || names.has(doc.name)) throw Error('Revisa los archivos elegidos.');
+      (doc.name===MAP_NAME ? checkMap : checkOrtho)(f,folder);
+      names.add(doc.name);
+    }
+    return {plan:names.has(MAP_NAME),ortho:names.has(ORTHO_NAME)};
+  }
+
   async invite(campaign, email) {
     const folder = await this.open(campaign.id);
     if (!folder.owner || folder.account !== campaign.account) {
@@ -232,22 +279,102 @@ export class DriveConnection {
 
   // Only maps written by the folder owner qualify, even when every guest can add observations.
   async campaignMap(campaign) {
+    return this.ownerLayer(campaign,MAP_NAME,checkMap);
+  }
+
+  async ownerLayer(campaign,name,check) {
     if (this.account !== campaign.account) throw Error('Conecta la cuenta de esta campaña.');
     const folder = await this.open(campaign.id,true);
-    if (!folder.ownerId) throw Error('No se pudo comprobar la propiedad del mapa.');
+    if (folder.id!==campaign.id || !folder.ownerId || (campaign.ownerId && campaign.ownerId!==folder.ownerId)) throw Error('No se pudo comprobar la propiedad del mapa.');
     const query = {fields:'nextPageToken,incompleteSearch,files('+MAP_FIELDS+')', pageSize:100,
-      q:"'"+folder.id+"' in parents and trashed = false and name = '"+MAP_NAME+"'"};
+      q:"'"+folder.id+"' in parents and trashed = false and name = '"+name+"'"};
     const files=[];
     do {
       const page = await this.data(api('files',query));
       if (page.incompleteSearch || !Array.isArray(page.files)) throw Error('Falta parte del índice de mapas.');
-      files.push(...page.files.filter(f=>f.name===MAP_NAME && f.owners?.[0]?.permissionId===folder.ownerId));
+      files.push(...page.files.filter(f=>f.name===name && f.owners?.[0]?.permissionId===folder.ownerId));
       query.pageToken=page.nextPageToken;
     } while (query.pageToken);
-    if (files.length>1) throw Error('Hay varios mapas principales. El propietario debe conservar solo uno con el nombre '+MAP_NAME+'.');
+    if (files.length>1) throw Error('Hay varios mapas principales. El propietario debe conservar solo uno con el nombre '+name+'.');
     if (!files.length) return null;
-    checkMap(files[0],folder);
+    check(files[0],folder);
     return files[0];
+  }
+
+  async campaignOrtho(campaign) {
+    return this.ownerLayer(campaign,ORTHO_NAME,checkOrtho);
+  }
+
+  async publishOrtho(campaign,blob,{signal,confirm,progress}={}) {
+    if (this.account!==campaign.account) throw Error('Conecta la cuenta de esta campaña.');
+    const folder=await this.open(campaign.id);
+    if (!folder.owner || folder.ownerId!==this.account || folder.id!==campaign.id)
+      throw Error('Solo la cuenta propietaria puede publicar la ortofoto.');
+    if (!(blob instanceof Blob) || blob.size<12 || blob.size>MAX_ORTHO)
+      throw Error('Selecciona una ortofoto válida de hasta 2 GiB.');
+    const digest=await fileHash(blob,signal,(n,t)=>progress?.('Verificando',n,t));
+    const prior=await this.campaignOrtho(campaign);
+    signal?.throwIfAborted();
+    if (prior?.sha256Checksum===digest && Number(prior.size)===blob.size) return 'same';
+    if (!await confirm(Boolean(prior))) return 'cancel';
+    // Recheck after the confirmation pause, before starting a new Drive revision.
+    const latest=await this.campaignOrtho(campaign);
+    if (latest?.id!==prior?.id || latest?.sha256Checksum!==prior?.sha256Checksum)
+      throw Error('La ortofoto de Drive cambió. Vuelve a comprobarla.');
+    const id=prior?.id || await this.reserveId();
+    const meta=prior?{}:{id,name:ORTHO_NAME,parents:[folder.id],mimeType:'application/octet-stream',
+      appProperties:{estratoOrto:'v1'},writersCanShare:false};
+    const url=UPLOAD+(prior?'/'+id:'')+'?uploadType=resumable&fields='+encodeURIComponent(MAP_FIELDS);
+    signal?.throwIfAborted();
+    const start=await this.request(url,{method:prior?'PATCH':'POST',signal,body:JSON.stringify(meta),
+      headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/octet-stream',
+        'X-Upload-Content-Length':String(blob.size)}});
+    if (!start.ok) throw Error('Drive no permitió iniciar la carga. Comprueba el espacio y los permisos.');
+    const session=new URL(start.headers.get('Location') || '/invalid',UPLOAD);
+    if (session.origin!==new URL(UPLOAD).origin || session.pathname!==new URL(url).pathname ||
+        !session.searchParams.get('upload_id') || session.username || session.password)
+      throw Error('Drive no devolvió una sesión válida para la ortofoto.');
+    const result=await this.uploadChunks(session.href,blob,async offset=>{
+      signal?.throwIfAborted();
+      progress?.('Subiendo',offset,blob.size);
+    },signal);
+    if (!result.ok) throw Error('Drive no confirmó la publicación. Comprueba la copia antes de repetir.');
+    const file=await result.json();
+    checkOrtho(file,folder);
+    if (file.id!==id || file.sha256Checksum!==digest || Number(file.size)!==blob.size)
+      throw Error('La copia de Drive no coincide con la ortofoto local.');
+    return prior?'updated':'created';
+  }
+
+  // The destination stages each range in IndexedDB. Never concatenate buffers in RAM.
+  async orthoSource(campaign,meta,signal) {
+    if (this.account!==campaign.account) throw Error('Conecta la cuenta de esta campaña.');
+    const folder=await this.open(campaign.id,true);
+    checkOrtho(meta,folder);
+    const path='files/'+meta.id;
+    const size=Number(meta.size);
+    const verify=async()=>{
+      signal?.throwIfAborted();
+      const current=await this.data(api(path,{fields:MAP_FIELDS}),{signal});
+      checkOrtho(current,folder);
+      if (current.id!==meta.id || current.sha256Checksum!==meta.sha256Checksum || Number(current.size)!==size)
+        throw Error('La ortofoto cambió durante la descarga. Inténtalo de nuevo.');
+    };
+    await verify();
+    return {size,verify,readRange:async(start,end)=>{
+      const length=end-start;
+      if (start<0 || end>size || length<=0 || length>CHUNK) throw Error('Bloque de ortofoto inválido.');
+      const reply=await this.request(api(path,{alt:'media'}),{signal,headers:{Range:'bytes='+start+'-'+(end-1)}});
+      const range=reply.headers.get('Content-Range');
+      if (!(reply.status===206 || (reply.status===200 && length===size)) ||
+          (range && range!=='bytes '+start+'-'+(end-1)+'/'+size)) {
+        await reply.body?.cancel();
+        throw Error('Drive no devolvió el bloque solicitado. Reintenta la descarga.');
+      }
+      const part=await reply.blob();
+      if (part.size!==length) throw Error('La descarga de la ortofoto está incompleta.');
+      return part.arrayBuffer();
+    }};
   }
 
   async downloadMap(campaign,meta) {
@@ -360,27 +487,31 @@ export class DriveConnection {
   }
 
   // Send the package in chunks. After a dropped connection, ask Drive how much arrived and resume.
-  async uploadChunks(href, blob, check = async () => {}) {
+  async uploadChunks(href, blob, check = async () => {}, signal) {
     let offset = 0;
     let failures = 0;
     for (;;) {
-      await check();
+      await check(offset);
       const end = Math.min(offset + CHUNK, blob.size);
       let response;
       try {
         response = await this.request(href, {
-          method: 'PUT', body: blob.slice(offset, end),
+          method: 'PUT', signal, body: blob.slice(offset, end),
           headers: {'Content-Range': 'bytes ' + offset + '-' + (end - 1) + '/' + blob.size},
         });
       } catch (error) {
-        if (!this.ready || ++failures > 4) throw error;
-        response = await this.request(href, {method: 'PUT', headers: {'Content-Range': 'bytes */' + blob.size}});
+        if (signal?.aborted || !this.ready || ++failures > 4) throw error;
+        response = await this.request(href, {method: 'PUT', signal, headers: {'Content-Range': 'bytes */' + blob.size}});
+      }
+      if (response.status>=500 && ++failures<=4) {
+        response=await this.request(href,{method:'PUT',signal,headers:{'Content-Range':'bytes */'+blob.size}});
       }
       if (response.status !== 308) return response;
       const range = /^bytes=0-(\d+)$/.exec(response.headers.get('Range') || '');
       const next = range ? Number(range[1]) + 1 : 0;
-      if (next <= offset && next !== end) {
-        if (++failures > 4) throw Error('Drive no avanzó con la carga. La salida sigue en cola.');
+      if (next<offset || next>end || next>=blob.size) throw Error('Drive devolvió una posición de carga inválida.');
+      if (next <= offset) {
+        if (++failures > 4) throw Error('Drive no avanzó con la carga. Vuelve a intentarlo.');
       } else failures = 0;
       offset = next;
     }

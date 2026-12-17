@@ -113,7 +113,7 @@
       </div>
       <details class="ident-details">
         <summary>Datos de este dispositivo</summary>
-        <p class="hint">Estrato Aves · versión 0.19.0</p>
+        <p class="hint">Estrato Aves · versión 0.23.0</p>
         <p id="storage-status" class="hint" role="status"></p>
         <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
         <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
@@ -342,6 +342,31 @@
     </section>
     <section id="mapa" data-view hidden>
       <div class="intro"><h1>Mapa de campo</h1><p>Explora el recorrido o toca una observación para abrir su ficha.</p></div>
+      <details id="survey-panel" class="card">
+        <summary>Visor institucional <span>Seguimiento privado</span></summary>
+        <p id="survey-stamp" class="hint"></p>
+        <p class="hint">Hábitat y paradas sin detección de este equipo y de la última copia de Drive. Se excluyen las fichas reservadas y las de aves. Sin ficha visible, la visita queda sin confirmar.</p>
+        <p id="survey-empty">Carga un plan de QGIS con recorridos y puntos o indica el recorrido, el punto y la visita en las fichas de hábitat o de parada sin detección.</p>
+        <div id="survey-filters" hidden>
+          <label>Recorrido<select id="survey-route"></select></label>
+          <label>Visita<select id="survey-visit"></select></label>
+          <label>Comparar con<select id="survey-other"></select></label>
+        </div>
+        <div id="survey-body" hidden>
+          <div id="survey-stats" aria-live="polite"></div>
+          <p id="survey-scope" class="hint"></p>
+          <label class="check"><input type="checkbox" id="survey-only">Solo puntos con alertas</label>
+          <p id="survey-none" hidden>Sin puntos para esta selección.</p>
+          <div class="survey-work">
+            <div id="survey-list" role="group" aria-label="Puntos de la visita"></div>
+            <div id="survey-review" aria-live="polite"></div>
+          </div>
+          <p class="hint">Las alertas orientan la revisión. La recuperación en QGIS y la decisión de volver se verifican con el control de campo.</p>
+          <button id="survey-download" class="btn subtle" type="button">Descargar totales privados · CSV</button>
+          <p class="hint">Totales de la selección completa, sin nombres ni coordenadas. Conserva el archivo en un lugar protegido.</p>
+        </div>
+        <p id="survey-exceptions" class="hint"></p>
+      </details>
       <details id="plan-panel" class="card ident-details">
         <summary><span id="plan-title">Planificar salida</span><span id="plan-info">Desde QGIS</span></summary>
         <p class="hint">En QGIS abre Estrato Aves → Exportar plan de campo. Trae la imagen y los recorridos en un solo archivo o elige un GeoJSON en WGS 84 con puntos y líneas.</p>
@@ -349,7 +374,7 @@
           <label class="btn primary file-button">Cargar plan<input id="plan-file" type="file" accept=".geojson,.json,application/geo+json,application/json"></label>
           <span id="plan-name" class="hint"></span>
         </div>
-        <p class="hint">Hasta 10 MiB. Cargar un archivo lo guarda en este dispositivo. Si eres propietario, puedes compartirlo con tu campaña. Conserva el original aparte del respaldo de fichas.</p>
+        <p class="hint">Hasta 10 MiB. El plan se guarda en este equipo. Si contiene teselas, acerca el mapa para ver los detalles sin señal. Si eres propietario, puedes compartirlo con tu campaña. Conserva el original aparte del respaldo de fichas.</p>
         <button class="btn subtle" id="publish-plan" type="button" hidden>Compartir plan con la campaña</button>
         <p class="hint" id="plan-status" role="status"></p>
         <div id="plan-actions" hidden>
@@ -368,14 +393,47 @@
           </div>
         </div>
       </details>
+      <section id="layer-access" class="card" hidden>
+        <strong>Mapas de la campaña</strong>
+        <p class="hint">Si falta un mapa, selecciónalo en Google Drive. Elige estrato-mapa.geojson para el plan y estrato-ortofoto.eaves para el detalle. Puedes hacerlo de uno en uno.</p>
+        <button type="button" class="btn subtle" id="pick-layers">Autorizar mapas de Drive</button>
+        <p class="hint" role="status" id="layer-status"></p>
+      </section>
+      <details id="ortho-panel" class="card ident-details">
+        <summary><span>Ortofoto</span><span id="ortho-info">Desde QGIS</span></summary>
+        <p class="hint" id="ortho-help">En QGIS elige Estrato Aves → Exportar ortofoto sin conexión. Abre el archivo .eaves en este dispositivo.</p>
+        <div class="actions" id="ortho-cloud" hidden>
+          <button class="btn primary" id="ortho-download" type="button" disabled>Descargar de Drive</button>
+          <button class="btn subtle" id="ortho-share" type="button" hidden disabled>Compartir con la campaña</button>
+        </div>
+        <div class="actions">
+          <label class="btn subtle file-button">Cargar ortofoto<input id="ortho-file" type="file" accept=".eaves,application/octet-stream" disabled></label>
+          <button class="btn subtle" id="ortho-fit" type="button" hidden>Encuadrar</button>
+          <button class="btn subtle" id="ortho-remove" type="button" hidden>Quitar de aquí</button>
+          <button class="btn subtle" id="ortho-cancel" type="button" hidden>Cancelar</button>
+        </div>
+        <progress id="ortho-progress" aria-label="Comprobación de la ortofoto" hidden></progress>
+        <p class="hint" id="ortho-status" role="status"></p>
+      </details>
       <form id="map-filters" class="map-filters card" role="search" autocomplete="off">
         <div><label for="map-search">Buscar</label><input id="map-search" type="search" autocomplete="off" placeholder="Especie, recorrido o equipo"></div>
         <div><label for="map-source">Fichas</label><select id="map-source"><option value="">Todas</option><option value="local">De este cuaderno</option><option value="shared">Recibidas de Drive</option></select></div>
         <button id="map-refresh" class="btn subtle" type="button">Actualizar desde Drive</button>
       </form>
       <p id="map-status" class="hint" role="status"></p>
+      <p id="tile-warning" class="hint" role="status" hidden>Falta detalle en una zona. Se muestra la vista general. Vuelve a cargar el plan si persiste.</p>
       <div class="map-grid">
         <div class="camera-map card">
+          <div id="ortho-modes" hidden>
+            <div role="group" aria-label="Imagen de referencia">
+              <button type="button" data-layer="base">Fondo</button>
+              <button type="button" data-layer="photo">Ortofoto</button>
+              <button type="button" data-layer="split">Comparar</button>
+            </div>
+            <input type="range" id="ortho-divider" min="0" max="100" value="50" aria-label="Porcentaje izquierdo del mapa con ortofoto" hidden>
+            <div class="hint" id="ortho-legend"><span id="ortho-date"></span><span id="base-date"></span></div>
+          </div>
+          <p id="ortho-warning" class="hint" role="alert" hidden>Falta una parte de la ortofoto. Comprueba el archivo local.</p>
           <div class="map-toolbar">
             <span id="map-count" class="hint"></span>
             <div class="map-controls">
@@ -409,6 +467,7 @@
             <p class="hint">Medidas temporales y aproximadas. El área cierra el trazado en línea recta. Evita cruzar segmentos. Las cifras del ráster corresponden a celdas muestreadas.</p>
           </details>
           <div id="plan-key" class="hint" hidden><span>Ruta prevista</span><span>Parada prevista</span></div>
+          <div id="ortho-credit" class="hint"></div>
           <div id="plan-credit" class="hint" hidden></div>
           <div class="map-footer hint" hidden><a id="map-attribution" target="_blank" rel="noopener noreferrer"></a></div>
           <details class="map-point-list"><summary>Buscar un punto en la lista del mapa</summary><div id="map-list"></div></details>
