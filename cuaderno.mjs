@@ -1,5 +1,5 @@
 const DB_NAME = 'estrato-aves';
-export const APP_VERSION = '0.23.0';
+export const APP_VERSION = '0.23.1';
 
 export async function eraseNotebooks(bookKeys, onBlocked) {
   const prefix = DB_NAME + ':campana:';

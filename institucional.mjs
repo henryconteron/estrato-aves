@@ -1,3 +1,4 @@
+import {reviewPair} from './revision.mjs';
 import {sensitiveReason} from './cuaderno.mjs';
 
 const clean = text => typeof text === 'string' ? text.trim() : '';
@@ -64,15 +65,16 @@ export function summarize(data,route,visit,other) {
       status = 'Sin confirmar'; reason = 'Sin ficha visible para esta visita';
     } else if (!record) {
       status = 'Varias fichas'; reason = 'Identificar la principal en el control';
-    } else if (!record.landCover || ['ne','mosaico'].includes(record.landCover) ||
+    } else if (!record.landCover || ['ne','mosaico','otra'].includes(record.landCover) ||
                !record.disturbance || record.disturbance === 'ne') {
       status = 'Revisar evidencia'; reason = 'Cobertura o perturbación sin resolver';
     } else if (record.disturbance === 'si' || record.habitatChange === 'cambio') {
-      status = 'Revisar indicio'; reason = 'Valorar en equipo si conviene volver';
+      status = 'Revisar indicio'; reason = 'Cotejar el indicio con la otra visita';
     } else if (!record.photos?.length) {
       status = 'Revisar foto'; reason = 'Consultar si se había previsto una foto';
     }
-    return {code,group,comparison,record,pair,status,reason};
+    const row={code,group,comparison,record,pair,status,reason};
+    return {...row,review:reviewPair(row)};
   });
   const count = fn => rows.filter(fn).length;
   return {
@@ -95,6 +97,9 @@ export function summaryCSV(s) {
     ['Puntos con ficha única y foto',s.photos],
     ['Puntos con indicio a revisar',s.indications],
     ['Puntos con ficha única y foto en ambas visitas',s.paired],
+    ['R1 revisar evidencia',s.rows.filter(r=>r.review.action==='check').length],
+    ['R1 valorar otra visita',s.rows.filter(r=>r.review.action==='revisit').length],
+    ['R1 sin acción adicional',s.rows.filter(r=>r.review.action==='routine').length],
     ['Fichas fuera del plan en la visita',s.planned?s.outside:'Sin plan']
   ];
   return '\uFEFF'+values.map(row=>row.join(';')).join('\r\n')+'\r\n';

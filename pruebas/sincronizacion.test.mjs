@@ -5,7 +5,7 @@ import {unsentRecords, currentSelection} from '../cuaderno.mjs';
 import {makeGpsPackage, packageVersions, readBackup, selectFromPackage} from '../archivos.mjs';
 
 test('los paquetes anteriores permiten recuperar UID y revisión sin incluir los medios en el índice', async () => {
-  const file = await readFile(new URL('../recursos/salida-ficticia.json', import.meta.url));
+  const file = await readFile(new URL('../pruebas/legado-ficticio.json', import.meta.url));
   const records = await readBackup(new Blob([file]));
   const blob = await makeGpsPackage(records, '');
   const versions = await packageVersions(blob);
@@ -16,7 +16,7 @@ test('los paquetes anteriores permiten recuperar UID y revisión sin incluir los
 });
 
 test('una cola mixta conserva exactamente los bytes de la ficha faltante y sus adjuntos', async () => {
-  const file = await readFile(new URL('../recursos/salida-ficticia.json', import.meta.url));
+  const file = await readFile(new URL('../pruebas/legado-ficticio.json', import.meta.url));
   const records = await readBackup(new Blob([file]));
   const habitat = records.find(row => row.kind === 'habitat');
   const original = await makeGpsPackage(records, 'Recorrido');
@@ -36,7 +36,7 @@ test('la cola solo conserva revisiones elegidas que siguen vigentes en el cuader
 });
 
 test('una revisión sensible restaurada no filtra la ruta, notas, marcas ni evidencia al compartir', async () => {
-  const records = await readBackup(new Blob([await readFile(new URL('../recursos/salida-ficticia.json', import.meta.url))]));
+  const records = await readBackup(new Blob([await readFile(new URL('../pruebas/legado-ficticio.json', import.meta.url))]));
   const record = {...records.find(r => r.audio), restricted:false, kind:'ave', name:'Rapaz',
     taxon_revisado:'Águila andina', route:'ruta-privada', point:'punto-privado', notes:'dato-privado',
     markCode:'marca-privada', lat:-0.123456, lon:-77.123456};

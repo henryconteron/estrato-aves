@@ -1,3 +1,4 @@
+import {actions} from './revision.mjs';
 import {HABITAT,KINDS} from './cuaderno.mjs';
 import {latestVisible,prepareSurvey,visitNames,summarize,summaryCSV} from './institucional.mjs';
 
@@ -12,8 +13,8 @@ function choices(select,names,fallback) {
   select.replaceChildren(...names.map(s=>new Option(s,s)));
   select.value=names.includes(before)?before:fallback;
 }
-export function mountSurvey(locate) {
-  const $=id=>document.getElementById('survey-'+id);
+export function mountSurvey(locate,prefix='survey-') {
+  const $=id=>document.getElementById(prefix+id);
   const panel=$('panel'), route=$('route'), visit=$('visit'), other=$('other');
   let sources, stops=[], data, result, selected='', urls=[];
   function release() {
@@ -42,11 +43,39 @@ export function mountSurvey(locate) {
     cell.append(make('p',HABITAT.landCover[1][r.landCover] || 'Cobertura sin registrar'),
       make('p',HABITAT.disturbance[1][r.disturbance] || 'Indicios sin registrar','hint'),
       make('p',r.minutes? r.minutes+' min registrados':'Duración sin registrar','hint'));
+    cell.append(make('p',HABITAT.habitatChange[1][r.habitatChange] || 'Cambio sin registrar','hint'));
+    if (!locate) return cell;
     const button=make('button','Ver en mapa','btn subtle');
     button.type='button';
     button.onclick=()=>locate(r.uid);
     cell.append(button);
     return cell;
+  }
+  function guidance(review) {
+    const box=make('div','','pair-guide');
+    const answer=make('div');
+    answer.setAttribute('role','status');
+    function explain(choice) {
+      answer.replaceChildren(make('strong','R1 · '+actions[review.action]),make('p',review.reason));
+      if (choice) answer.append(make('p',choice===review.action?
+        'Tu lectura coincide con la regla.':'Tu lectura difiere. Revisa los criterios con el equipo.','hint'));
+    }
+    if (review.metrics.length) box.append(make('p',review.metrics.join(' · '),'hint'));
+    if (locate) explain();
+    else {
+      box.append(make('strong','¿Qué harías con este punto?'));
+      for (const [key,label] of Object.entries(actions)) {
+        const b=make('button',label,'btn subtle');
+        b.type='button';
+        b.onclick=()=>{
+          for (const c of box.querySelectorAll('button')) c.setAttribute('aria-pressed',String(c===b));
+          explain(key);
+        };
+        box.append(b);
+      }
+    }
+    box.append(answer);
+    return box;
   }
   function showRow(row) {
     release();
@@ -54,7 +83,7 @@ export function mountSurvey(locate) {
     for (const b of $('list').children) b.setAttribute('aria-pressed',String(b.dataset.code===selected));
     const pair=make('div','','survey-pair');
     pair.append(compareCell(visit.value,row.group),compareCell(other.value,row.comparison));
-    $('review').append(make('h3',row.code+' · '+row.status),make('p',row.reason),pair,
+    $('review').append(make('h3',row.code+' · '+row.status),make('p',row.reason),pair,guidance(row.review),
       make('p','Comparación visual de la primera foto de cada ficha única. Valida el encuadre y la ubicación antes de interpretar cambios.','hint'));
   }
   function render() {
@@ -87,7 +116,12 @@ export function mountSurvey(locate) {
     if (result.outside) issues.push(result.outside+(result.outside===1?' ficha':' fichas')+' fuera del plan');
     if (result.multiple) issues.push(result.multiple+(result.multiple===1?' punto':' puntos')+' con varias fichas');
     issues.push(result.photos+' con ficha única y foto');
+    const pending=result.rows.filter(r=>r.review.action==='check').length;
+    const consider=result.rows.filter(r=>r.review.action==='revisit').length;
     $('scope').textContent=issues.join(' · ');
+    $('totals').textContent=locate?
+      'R1 · Revisar evidencia en '+pending+' de '+n+' puntos. Valorar otra visita en '+consider+'. Sin acción adicional en '+(n-pending-consider)+'.':
+      'Elige un punto de la lista. Desliza para ver los seis.';
     $('download').disabled=!n;
     const rows=result.rows.filter(r=>!$('only').checked || r.status!=='Cotejar');
     $('list').hidden=!rows.length;
@@ -120,7 +154,7 @@ export function mountSurvey(locate) {
     const {local,shared,cache}=sources;
     data=prepareSurvey(stops,latestVisible(local,shared,cache?.hidden));
     const date=Date.parse(cache?.syncedAt);
-    $('stamp').textContent='Provisional · '+(Number.isFinite(date)?
+    $('stamp').textContent=!locate?'Simulación · Compara las fotos y elige una acción para ver el criterio. Nada se guarda en tu campaña.':'Provisional · '+(Number.isFinite(date)?
       'Última lectura de Drive '+new Date(date).toLocaleString('es-EC',{dateStyle:'short',timeStyle:'short',hour12:false}):'Sin lectura previa de Drive');
     choices(route,data.routes,data.routes[0] || '');
     setVisits();
@@ -137,7 +171,7 @@ export function mountSurvey(locate) {
     const url=URL.createObjectURL(new Blob([summaryCSV(result)],{type:'text/csv;charset=utf-8'}));
     const a=make('a');
     a.href=url;
-    a.download='resumen-privado-provisional.csv';
+    a.download=!locate?'practica-simulada.csv':'resumen-privado-provisional.csv';
     document.body.append(a);
     a.click();
     a.remove();

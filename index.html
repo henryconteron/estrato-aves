@@ -107,13 +107,14 @@
           <button type="button" id="choose-join"><span class="symbol" aria-hidden="true">qr_code_scanner</span><strong>Unirme a una campaña</strong><span>Escanea el QR o pega tu invitación.</span></button>
         </div>
       </details>
+      <button type="button" class="btn subtle" id="try-visor">Probar el visor sin cuenta</button>
       <div id="saved-books" class="card" hidden>
         <label for="campaign-select">Cuadernos en este dispositivo</label><select id="campaign-select"></select>
         <button id="campaign-open" type="button" class="btn subtle">Abrir cuaderno</button>
       </div>
       <details class="ident-details">
         <summary>Datos de este dispositivo</summary>
-        <p class="hint">Estrato Aves · versión 0.23.0</p>
+        <p class="hint">Estrato Aves · versión 0.23.1</p>
         <p id="storage-status" class="hint" role="status"></p>
         <p>Empezar de cero borra los cuadernos, fichas, fotos, audios y borradores de este dispositivo, incluidas las salidas pendientes de envío. Las copias ya entregadas a Drive se conservan.</p>
         <button id="campaign-reset" type="button" class="btn subtle">Empezar de cero</button>
@@ -345,7 +346,7 @@
       <details id="survey-panel" class="card">
         <summary>Visor institucional <span>Seguimiento privado</span></summary>
         <p id="survey-stamp" class="hint"></p>
-        <p class="hint">Hábitat y paradas sin detección de este equipo y de la última copia de Drive. Se excluyen las fichas reservadas y las de aves. Sin ficha visible, la visita queda sin confirmar.</p>
+        <p class="hint" id="survey-intro">Hábitat y paradas sin detección de este equipo y de la última copia de Drive. Se excluyen las fichas reservadas y las de aves. Sin ficha visible, la visita queda sin confirmar.</p>
         <p id="survey-empty">Carga un plan de QGIS con recorridos y puntos o indica el recorrido, el punto y la visita en las fichas de hábitat o de parada sin detección.</p>
         <div id="survey-filters" hidden>
           <label>Recorrido<select id="survey-route"></select></label>
@@ -355,12 +356,19 @@
         <div id="survey-body" hidden>
           <div id="survey-stats" aria-live="polite"></div>
           <p id="survey-scope" class="hint"></p>
-          <label class="check"><input type="checkbox" id="survey-only">Solo puntos con alertas</label>
+          <p id="survey-totals" class="hint"></p>
+          <label class="check"><input type="checkbox" id="survey-only">Solo alertas de la visita principal</label>
           <p id="survey-none" hidden>Sin puntos para esta selección.</p>
           <div class="survey-work">
             <div id="survey-list" role="group" aria-label="Puntos de la visita"></div>
             <div id="survey-review" aria-live="polite"></div>
           </div>
+          <details class="ident-details">
+            <summary>Cómo comparar dos visitas · R1</summary>
+            <p>Regla provisional para el piloto de Sumaco. Requiere una ficha por visita, fotos, GPS con precisión y separación de hasta 15 m y al menos siete días completos entre registros.</p>
+            <p>Compara la primera visita con una repetición sin cambio visible. Exige la misma cobertura definida (excluye «Otra», mosaicos y no evaluable) y coincidencia de indicios. Dos «sí» invitan a valorar otra visita. Dos «no» dejan el punto sin acción adicional por perturbación. En cualquier otro caso, revisa la evidencia.</p>
+            <p>Verifica la legibilidad, el rumbo y la referencia de las fotos. El equipo decide y documenta el motivo. No permite inferir presencia ni ausencia del águila.</p>
+          </details>
           <p class="hint">Las alertas orientan la revisión. La recuperación en QGIS y la decisión de volver se verifican con el control de campo.</p>
           <button id="survey-download" class="btn subtle" type="button">Descargar totales privados · CSV</button>
           <p class="hint">Totales de la selección completa, sin nombres ni coordenadas. Conserva el archivo en un lugar protegido.</p>
@@ -524,12 +532,19 @@
           <p class="hint">Al recuperar, se añaden las fichas nuevas y se conservan las ediciones locales.</p>
           <details class="ident-details">
             <summary>Practicar con datos de prueba</summary>
-            <p class="hint">Añade tres fichas ficticias con el recorrido DEMO, dos imágenes y un audio. Archívalas cuando termines.</p>
-            <button id="load-example" class="btn subtle" type="button" disabled>Cargar salida de prueba</button>
+            <p class="hint">Compara dos visitas simuladas a seis puntos sin modificar este cuaderno.</p>
+            <button id="load-example" class="btn subtle" type="button">Probar el visor</button>
           </details>
         </section>
       </div>
     </section>
   </main>
+  <dialog id="practice" aria-labelledby="practice-title">
+    <header><strong id="practice-title">Práctica del visor</strong><button type="button" class="btn subtle" id="practice-close">Cerrar</button></header>
+    <p role="status" id="practice-status"></p>
+    <div id="practice-view"></div>
+    <button type="button" id="practice-zip" class="btn subtle" hidden>Descargar práctica para QGIS · ZIP</button>
+    <p class="hint">Usa un proyecto aparte en QGIS. El ZIP contiene solo fichas ficticias visibles, ilustraciones y un sonido simulado.</p>
+  </dialog>
 </body>
 </html>

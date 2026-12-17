@@ -5,7 +5,7 @@ import {APP_VERSION, deliveryStates, isSensitiveName, sensitiveReason, sentVersi
 import {GENERALIZED_DECIMALS, makeGpsPackage, readBackup, sharedView} from '../archivos.mjs';
 import {averageFixes} from '../gps.mjs';
 
-const fixture = async () => readBackup(new Blob([await readFile(new URL('../recursos/salida-ficticia.json', import.meta.url))]));
+const fixture = async () => readBackup(new Blob([await readFile(new URL('../pruebas/legado-ficticio.json', import.meta.url))]));
 
 async function geojson(zip) {
   // The package is a STORE zip: find the observations member by its local header.

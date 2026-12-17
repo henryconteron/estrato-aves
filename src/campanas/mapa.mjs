@@ -26,7 +26,8 @@ export async function unpackMap(blob,digest) {
     const row={uid,revision,lon,lat,kind:p.tipo,route:p.recorrido,team:p.equipo,visit:p.visita,point:p.punto,
       observer:p.observador,updatedAt:p.actualizado_utc,observedAt:p.fecha_utc,name:p.especie,scientific:p.nombre_cientifico,
       certainty:p.certeza,detection:p.deteccion,identification:p.identificacion,minutes:p.minutos,count:p.cantidad,
-      accuracy:p.precision_m,altitude:p.altitud_m,notes:p.notas,archived:false,restricted:false,photos:[],audio:null,packageId:digest};
+      accuracy:p.precision_m,coordSource:p.origen_coordenadas || undefined,gpsSamples:p.lecturas_gps ?? undefined,
+      altitude:p.altitud_m,notes:p.notas,archived:false,restricted:false,photos:[],audio:null,packageId:digest};
     for (const [key,field] of Object.entries(PROTOCOL_PROPERTIES)) if (p[field]!=null && p[field]!=='') row[key]=p[field];
     for (const key of Object.keys(ID_FIELDS)) if (p[key]) row[key]=p[key];
     if (sensitiveReason(row)) return hidden;
@@ -58,7 +59,7 @@ function winner(map,row) {
 // Cache only the winning revision. If a package is removed, rebuild to recover any earlier winners.
 export async function mergeMap(previous,receipts,download) {
   const ids=new Map(receipts.map(r=>[r.digest,r]));
-  const canReuse=previous?.digests?.every(d=>ids.has(d));
+  const canReuse=previous?.schema===2 && previous.digests?.every(d=>ids.has(d));
   const known=new Set(canReuse?previous.digests:[]);
   const latest=new Map();
   if (canReuse) for (const r of [...previous.records,...previous.hidden]) winner(latest,r);
@@ -69,7 +70,7 @@ export async function mergeMap(previous,receipts,download) {
   }
   const records=[],hidden=[];
   for (const row of latest.values()) (row.hidden ? hidden : records).push(row);
-  return {records,hidden,digests:[...ids.keys()],syncedAt:new Date().toISOString()};
+  return {schema:2,records,hidden,digests:[...ids.keys()],syncedAt:new Date().toISOString()};
 }
 
 export async function pullCampaignMap(db,connection,campaign) {
@@ -77,7 +78,7 @@ export async function pullCampaignMap(db,connection,campaign) {
     const receipts=await connection.campaignPackages(campaign);
     const previous=await readShared(db);
     const catalog=await mergeMap(previous,receipts,r=>connection.historicalPackage(campaign,r));
-    await writeShared(db,catalog,!previous?.digests || catalog.digests.length!==previous.digests.length ||
+    await writeShared(db,catalog,previous?.schema!==catalog.schema || !previous?.digests || catalog.digests.length!==previous.digests.length ||
       catalog.digests.some((d,i)=>d!==previous.digests[i]));
     return catalog;
   };

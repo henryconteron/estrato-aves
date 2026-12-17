@@ -1,3 +1,4 @@
+import {setupPractice} from './practica.mjs';
 import {localSpeciesCount, suggestBirds} from './sugerencias.mjs';
 import {
   CERTAINTIES, ID_FIELDS, REVIEWS, MAX_PHOTOS, acknowledgeUpload, acknowledgeWithdrawal, enqueueUpload, openBook, readDraft, readWithdrawals,
@@ -359,7 +360,7 @@ function setBusy(value) {
   $('save').disabled = value || !state.db;
   $('clear-form').disabled = $('cancel-edit').disabled = value;
   $('new-event').disabled = value || Boolean(state.editing);
-  $('load-example').disabled = $('export-backup').disabled = $('import-backup').disabled = value || !state.db;
+  $('export-backup').disabled = $('import-backup').disabled = value || !state.db;
   renderMedia();
   renderExport();
 }
@@ -1094,30 +1095,15 @@ async function runExport(kind) {
   } catch (error) { report(error); } finally { setBusy(false); }
 }
 
-async function restore(file, example = false) {
-  if ((!file && !example) || !state.db || state.busy) return;
+async function restore(file) {
+  if (!file || !state.db || state.busy) return;
   setBusy(true);
   try {
-    if (example) {
-      const response = await fetch('./recursos/salida-ficticia.json');
-      if (!response.ok) throw new Error('La salida de prueba no está disponible en este dispositivo.');
-      file = await response.blob();
-    }
     const incoming = await readBackup(file);
     const {added, updated, skipped} = await recoverRecords(state.db, incoming);
     await refresh();
     drainOutbox();
-    if (example) {
-      $('export-route').value = incoming[0].route;
-      renderExport();
-      showMessage(added ? 'Salida de prueba cargada en este cuaderno.' : 'La salida de prueba ya está en el cuaderno.',
-        false, {label: 'Ver en el mapa', run: () => {
-          $('map-search').value = incoming[0].route;
-          $('map-source').value = '';
-          openPanel('mapa');
-          $('map-search').dispatchEvent(new Event('input'));
-        }});
-    } else showMessage(added + ' ficha(s) recuperada(s), ' + updated + ' actualizada(s) con una revisión más reciente. ' +
+    showMessage(added + ' ficha(s) recuperada(s), ' + updated + ' actualizada(s) con una revisión más reciente. ' +
       skipped + ' ya estaban al día en el cuaderno.');
   } catch (error) { report(error); } finally { setBusy(false); }
 }
@@ -1586,7 +1572,6 @@ $('map-locate').addEventListener('click', () => {
   }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 30000});
 });
 $('export-backup').addEventListener('click', () => runExport('json'));
-$('load-example').addEventListener('click', () => restore(null, true));
 $('import-backup').addEventListener('change', event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -1675,6 +1660,7 @@ setupCampaigns({
     }
   },
 });
+setupPractice();
 showNetwork();
 prepareOffline();
 if (activeCampaign || legacyOpen) {

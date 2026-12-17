@@ -16,7 +16,7 @@ import paquete  # noqa: E402
 SCRIPT = """
 import {readFile} from 'node:fs/promises';
 import {makeGpsPackage, readBackup} from './archivos.mjs';
-const records = await readBackup(new Blob([await readFile('recursos/salida-ficticia.json')]));
+const records = await readBackup(new Blob([await readFile('pruebas/legado-ficticio.json')]));
 records[0] = {...records[0], restricted: true, visit: 'V1', point: 'P03', observer: 'OBS2', altitude: 1843,
   altitudeAccuracy: 9, coordSource: 'gps', gpsSamples: 6, appVersion: '0.15.0', protocol: 'mirador', startTime: '06:10',
   observers: 2, visibility: '3', rain: '3', wind: '1', distanceBand: 'gt100', activity: 'planeo', flightDirection: 'NE',
@@ -29,6 +29,28 @@ process.stdout.write(Buffer.from(await blob.arrayBuffer()));
 
 
 class PaqueteTest(unittest.TestCase):
+    def test_practica_visor(self):
+        script = """
+import {readFile} from 'node:fs/promises';
+import {makeGpsPackage, readBackup} from './archivos.mjs';
+import {latestVisible} from './institucional.mjs';
+const rows=await readBackup(new Blob([await readFile('recursos/salida-ficticia.json')]));
+const zip=await makeGpsPackage(latestVisible(rows,[]),'Sendero ficticio');
+process.stdout.write(Buffer.from(await zip.arrayBuffer()));
+"""
+        data = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, check=True).stdout
+        with ZipFile(BytesIO(data)) as package:
+            rows, media = paquete.read_features(package)
+            self.assertEqual(len(rows), 12)
+            self.assertEqual(len(media), 12)
+            self.assertEqual([(r["punto"], r["visita"]) for _, r in rows if r["audio"]], [("P01", "V2")])
+            for _, r in rows:
+                self.assertNotEqual((r["punto"], r["visita"]), ("P03", "V2"))
+                for field in ("foto_1", "audio"):
+                    if r[field]:
+                        self.assertIn(r["uid"], r[field])
+                        self.assertIn(r[field], media)
+
     def test_paquete_compartido(self):
         data = subprocess.run(["node", "--input-type=module", "-e", SCRIPT], cwd=ROOT, capture_output=True, check=True).stdout
         with ZipFile(BytesIO(data)) as package:

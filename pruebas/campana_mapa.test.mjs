@@ -36,7 +36,7 @@ test('línea y superficie en el ecuador y cruce de 180°',()=>{
   assert(Math.abs(distance([179.99,0],[-179.99,0])-2223.9)<0.1);
 });
 test('actualizar el visor, ocultar retiros y reservas y reutilizar adjuntos',async()=>{
-  const xs=await readBackup(new Blob([await readFile('recursos/salida-ficticia.json')]));
+  const xs=await readBackup(new Blob([await readFile('pruebas/legado-ficticio.json')]));
   const a={...xs[0],kind:'habitat',name:'',scientific:'',route:'Ejemplo',notes:'Bosque',restricted:false,archived:false,
     revision:1,point:'A01',visit:'V1',siteType:undefined,breeding:undefined,marked:undefined,threat:undefined};
   const b={...a,uid:xs[1].uid,point:'A02'};

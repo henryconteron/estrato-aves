@@ -10,7 +10,15 @@ Cuaderno de campo para registrar observaciones de aves y exportarlas a QGIS. Gua
 2. Toca **⋮ → Instalar app**. Si aparece **Instalar y crear acceso directo**, toca esa opción y luego **Instalar**.
 3. Abre Estrato Aves desde su icono y espera a que indique **Listo sin conexión** antes de salir a campo.
 
-## Visor institucional privado · 0.23.0
+## Visor institucional privado · 0.23.1
+
+En **Campañas → Probar el visor sin cuenta** puedes comparar dos visitas simuladas. En V2 hay cinco puntos con ficha de seis previstos, dos con indicios y cuatro pares con foto. Elige una acción para ver el razonamiento. La práctica funciona sin señal después de la primera carga y no escribe en el cuaderno. Para probar el ZIP abre un proyecto vacío en QGIS.
+
+La [regla R1](revision.mjs) distingue una señal repetida de una comparación incierta. Requiere una ficha visible por visita, dos fotos, posiciones GPS a ≤15 m con precisión indicada ≤15 m, siete días completos de separación, cobertura definida coincidente, primera visita y repetición sin cambio visible. Si los indicios coinciden, dos «sí» sugieren valorar una nueva visita y dos «no» dejan el punto sin acción adicional por perturbación. Todo lo demás requiere revisión. El equipo debe comprobar legibilidad, rumbo, referencia e identidad del indicio y documentar su decisión fuera de la app. Son umbrales operativos del piloto. La regla no estima la presencia de aves.
+
+Al actualizar desde Drive por primera vez con esta versión, se vuelven a leer los paquetes para recuperar el origen del GPS. Hazlo con conexión antes de salir. Las copias anteriores sin ese dato requieren revisión.
+
+### Con datos de tu campaña
 
 1. Guarda el plan con sus puntos en **Mapa** y usa los mismos códigos de recorrido, punto y visita en las fichas. Las visitas V1 y V2 están disponibles de entrada. Otros nombres se incorporan al registro de la primera ficha con códigos completos. Se respetan mayúsculas y acentos.
 2. Abre **Mapa → Visor institucional**. Elige el recorrido, la visita principal y la visita con la que quieres comparar. Las opciones del visor son independientes de los filtros del mapa. El plan se puede ocultar en el mapa sin perder sus puntos en el panel.
