@@ -4,13 +4,21 @@ Cuaderno de campo para registrar observaciones de aves y exportarlas a QGIS. Gua
 
 [**Abrir e instalar Estrato Aves**](https://henryconteron.github.io/estrato-aves/)
 
+## Estado de la aplicación
+
+**0.23.2 · En mantenimiento.** El desarrollo de nuevas funciones queda en pausa. Esta versión protege las coordenadas escritas a mano frente a lecturas tardías del GPS y conserva las fotos originales cuando cancelas una edición. El complemento de QGIS sigue en la versión 0.14.0.
+
+Si ya la instalaste, termina la ficha abierta, descarga un respaldo privado y abre la app con conexión. Pulsa **Actualizar ahora** si aparece el aviso. Verifica la versión en **Campañas → Datos de este dispositivo** y vuelve a abrirla en modo avión antes de salir. No borres los datos del navegador para actualizar.
+
+El acceso a Drive depende de la cuenta autorizada de cada campaña. Para conservar copias independientes, guarda el respaldo JSON del cuaderno y los ZIP para QGIS en un lugar protegido. El respaldo de fichas no sustituye las copias de los mapas y ortofotos.
+
 ## Instalar en Android
 
 1. Abre el enlace en Chrome con conexión a internet.
 2. Toca **⋮ → Instalar app**. Si aparece **Instalar y crear acceso directo**, toca esa opción y luego **Instalar**.
 3. Abre Estrato Aves desde su icono y espera a que indique **Listo sin conexión** antes de salir a campo.
 
-## Visor institucional privado · 0.23.1
+## Visor institucional privado · 0.23.2
 
 En **Campañas → Probar el visor sin cuenta** puedes comparar dos visitas simuladas. En V2 hay cinco puntos con ficha de seis previstos, dos con indicios y cuatro pares con foto. Elige una acción para ver el razonamiento. La práctica funciona sin señal después de la primera carga y no escribe en el cuaderno. Para probar el ZIP abre un proyecto vacío en QGIS.
 
@@ -152,4 +160,8 @@ Fuentes: Ralph, Droege y Sauer (1995), *Managing and monitoring birds using poin
 - Las subidas a Drive van en fragmentos de 8 MB y se reanudan tras un corte.
 - Las fotos se guardan hasta 2.400 px. Recuperar un respaldo trae también las revisiones más recientes.
 - Complemento QGIS 0.9.0: campos nuevos, campo `fecha` de tipo fecha y hora, actualización automática de capas creadas con versiones anteriores, filtro de fichas archivadas y dirección de la app configurable con `app_page` en `drive.json`.
-- Pruebas: `npm test` ejecuta las pruebas de la app y del lector de paquetes de QGIS.
+## Comprobaciones de mantenimiento
+
+Desde la raíz del proyecto, ejecuta `node --test pruebas/*.test.mjs` y `python -I -m unittest discover -s pruebas -p "test_*.py"`. Si tu sistema usa `python3`, puedes ejecutar ambas con `npm test`.
+
+La prueba opcional `node pruebas/campo.cjs` requiere Playwright y Chromium. Usa un perfil temporal y datos ficticios para probar sin red el GPS, el borrador, los adjuntos, la edición, el respaldo y la exportación. No accede a una cuenta real de Drive. Para usar Edge define `ESTRATO_CHANNEL=msedge`. Para la segunda prueba puedes indicar la ruta de otro navegador Chromium en `ESTRATO_SECOND_BROWSER`.

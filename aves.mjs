@@ -103,7 +103,7 @@ function openPanel(id, focus = true) {
     else history.replaceState(null, '', '#' + id);
   }
   // The form's GPS reading belongs to the open record; it also frees the receiver for the map.
-  if (id !== 'registro' && gpsWatch !== null) stopGPS();
+  if (id !== 'registro') stopGPS();
   if (focus && $(id).hidden) $('message').hidden = true;
   document.querySelectorAll('[data-view]').forEach(view => { view.hidden = view.id !== id; });
   document.querySelectorAll('[data-panel]').forEach(tab => {
@@ -270,7 +270,8 @@ function applyDraft(draft, carry = {}) {
   }
   const match = catalogSpecies($('name').value);
   autoScientific = match?.scientific === $('scientific').value && draft?.autoScientific !== false ? match.scientific : '';
-  state.photos = draft?.photos || [];
+  // A discarded edit must not mutate the original list of attachments.
+  state.photos = draft?.photos?.slice() || [];
   state.audio = draft?.audio || null;
   $('audio-file').closest('details').open = false;
   $('audio-status').textContent = '';
@@ -392,10 +393,13 @@ async function addPhotos(input) {
   }
 }
 
+// A callback already queued by the browser may arrive after clearWatch().
+let gpsSession = 0;
 let gpsWatch = null;
 let gpsTimer = null;
 
 function stopGPS() {
+  gpsSession++;
   if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
   clearTimeout(gpsTimer);
   gpsWatch = gpsTimer = null;
@@ -411,7 +415,7 @@ function showFix(result, finished) {
   $('coordSource').value = 'gps';
   $('gpsSamples').value = String(result.samples);
   const altitude = result.altitude === null ? 'sin altitud' : 'altitud ' + result.altitude.toFixed(0) + ' m';
-  const text = (finished ? 'Posición promediada' : 'Promediando') + ' con ' + result.samples + ' lectura(s). Precisión ' +
+  const text = (finished ? 'Posición promediada' : 'Promediando') + ' con ' + result.samples + ' lectura(s). Mejor precisión indicada ' +
     result.accuracy.toFixed(1) + ' m, ' + altitude + '.';
   const warning = result.accuracy > GPS_WARN ? ' Precisión baja: busca un claro o espera más lecturas.' : '';
   $('gps-status').textContent = text + warning;
@@ -422,6 +426,8 @@ function showFix(result, finished) {
 function takeGPS() {
   if (gpsWatch !== null) {
     stopGPS();
+    $('gps-status').textContent = $('coordSource').value === 'gps'
+      ? 'GPS detenido. Se conserva la última posición.' : 'GPS detenido. Puedes escribir las coordenadas.';
     return;
   }
   if (!navigator.geolocation || !window.isSecureContext) {
@@ -429,22 +435,24 @@ function takeGPS() {
     return;
   }
   beginObservation('gps');
-  const epoch = state.epoch;
+  const session = ++gpsSession;
+  const current = () => session === gpsSession;
   const fixes = [];
   $('gps').textContent = 'Detener GPS';
   $('gps-status').textContent = 'Buscando posición… Mantén el teléfono quieto unos segundos.';
   const finish = () => {
+    if (!current()) return;
     stopGPS();
-    if (epoch === state.epoch && fixes.length) showFix(averageFixes(fixes), true);
+    if (fixes.length) showFix(averageFixes(fixes), true);
   };
   gpsWatch = navigator.geolocation.watchPosition(({coords}) => {
-    if (epoch !== state.epoch) { stopGPS(); return; }
+    if (!current()) return;
     fixes.push({latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy,
       altitude: coords.altitude, altitudeAccuracy: coords.altitudeAccuracy});
     showFix(averageFixes(fixes), false);
     if (fixes.length >= 5 && Math.min(...fixes.map(fix => fix.accuracy)) <= GPS_GOOD) finish();
   }, error => {
-    if (epoch !== state.epoch) return;
+    if (!current()) return;
     if (fixes.length) { finish(); return; }
     stopGPS();
     $('gps-status').textContent = error.code === 1
@@ -455,10 +463,10 @@ function takeGPS() {
 }
 
 async function autoStartGPS() {
-  const epoch = state.epoch;
+  const session = gpsSession;
   try {
     const permission = await navigator.permissions?.query({name: 'geolocation'});
-    if (epoch === state.epoch && permission?.state === 'granted' && gpsWatch === null && !$('lat').value && !$('lon').value && !state.editing) takeGPS();
+    if (session === gpsSession && !$('registro').hidden && !form.inert && permission?.state === 'granted' && gpsWatch === null && !$('lat').value && !$('lon').value && !state.editing) takeGPS();
   } catch { /* Some browsers do not expose the geolocation permission. */ }
 }
 
@@ -509,6 +517,7 @@ async function submit(event) {
   if (!state.db || state.busy) return;
   if (firstMissing()) { goToField(firstMissing()); return; }
   clearTimeout(draftTimer);
+  stopGPS();
   setBusy(true);
   form.inert = true;
   try {
@@ -1189,7 +1198,7 @@ function offerUpdate(worker) {
   showMessage('Hay una nueva versión de Estrato Aves. Actualiza antes de salir a campo para que todo el equipo use la misma.', false, {
     label: 'Actualizar ahora',
     run: async () => {
-      if (state.busy || state.sending || usingMicrophone) {
+      if (state.busy || state.sending || state.publishing || state.downloadingMap || usingMicrophone) {
         showMessage('Espera a que termine la operación en curso y vuelve a tocar Actualizar.', true);
         return;
       }
@@ -1595,7 +1604,7 @@ window.addEventListener('cuaderno-bloqueado', () => showMessage('Cierra las otra
 let hadController = Boolean(navigator.serviceWorker?.controller);
 navigator.serviceWorker?.addEventListener('controllerchange', () => {
   if (hadController) {
-    if (usingMicrophone || state.dirty || state.busy || state.sending) {
+    if (usingMicrophone || state.dirty || state.busy || state.sending || state.publishing || state.downloadingMap) {
       showMessage('Actualización lista. Termina la ficha y vuelve a abrir la aplicación.');
     } else location.reload();
     return;

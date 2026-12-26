@@ -1,5 +1,5 @@
 const PREFIX = 'estrato-aves-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE = PREFIX + 'v0.23.1';
+const CACHE = PREFIX + 'v0.23.2';
 const SHELL = [
   'recursos/jsqr-1.4.0.js', 'src/campanas/lector-qr.mjs',
   'index.html', 'interface.css', 'aves.mjs', 'cuaderno.mjs', 'archivos.mjs', 'guia.mjs',
